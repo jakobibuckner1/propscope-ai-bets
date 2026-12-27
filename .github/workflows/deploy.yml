@@ -1,0 +1,40 @@
+# Rebuilds the stats from ESPN and publishes the app to GitHub Pages:
+# twice a day, on every push to main, and on demand from the Actions tab.
+name: Update stats and deploy
+on:
+  schedule:
+    - cron: '17 13 * * *'   # about 8 AM US Eastern
+    - cron: '17 21 * * *'   # about 4 PM US Eastern, after injury news
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: espn-cache-${{ github.run_id }}
+          restore-keys: espn-cache-
+      - run: node scripts/build-data.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PropScope</title>
+<meta name="claude:search" content="PropScope is a mobile player prop research app for NBA and NFL players. Pick a player and a stat, type a line, and see how often he cleared it over his last 5, 10 or 20 games on a bar chart, with home and away splits, head to head games, and opponent defense ranks by position. It also lists tonight's games with spreads, totals and moneylines, and players to watch. Similar to sports betting research tools and hit rate trackers.">
+<meta name="description" content="NBA and NFL player prop research: hit rates, splits, head to head and matchup ranks.">
+<meta name="theme-color" content="#1d3fd6">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PropScope">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="topin">
+    <a class="brand" href="#" aria-label="PropScope home"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M21 21l7 7" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M9.5 17.5v-3M14 17.5v-7M18.5 17.5v-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>PropScope</a>
+    <div class="seg lgseg" role="group" aria-label="League">
+      <button type="button" data-act="lg" data-v="nba">NBA</button>
+      <button type="button" data-act="lg" data-v="nfl">NFL</button>
+    </div>
+  </div>
+</header>
+<main id="app"><p class="empty">Loading the numbers…</p></main>
+<script src="app.js"></script>
+</body>
+</html>
