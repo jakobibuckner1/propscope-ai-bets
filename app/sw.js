@@ -1,5 +1,5 @@
 // App shell is cached for offline starts; data is always fetched fresh first.
-const CACHE = 'propscope-v1';
+const CACHE = 'propscope-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', e => {

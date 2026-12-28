@@ -11,14 +11,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'app/data'));
 const CACHE = path.resolve(process.env.PROPSCOPE_CACHE || path.join(ROOT, '.cache'));
-const ONLY = (process.env.LEAGUES || 'nba,nfl').split(',');
+const ONLY = (process.env.LEAGUES || 'nba,nfl,nhl,mlb,wnba').split(',');
 const LIMIT = +process.env.PLAYER_LIMIT || 0; // for quick test runs
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 
 const LEAGUES = {
   nba: {
-    sport: 'basketball', league: 'nba', slate: 'day', days: 6,
+    sport: 'basketball', league: 'nba', slate: 'day', days: 6, label: 'span',
     groups: { PG: 'G', SG: 'G', G: 'G', SF: 'F', PF: 'F', F: 'F', C: 'C' },
     cols: ['min', 'pts', 'reb', 'ast', 'tpm', 'tpa', 'fgm', 'fga', 'ftm', 'fta', 'stl', 'blk', 'tov', 'pf'],
     names: {
@@ -38,7 +38,7 @@ const LEAGUES = {
     summary: [['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST']],
   },
   nfl: {
-    sport: 'football', league: 'nfl', slate: 'week', days: 7,
+    sport: 'football', league: 'nfl', slate: 'week', days: 7, label: 'year',
     groups: { QB: 'QB', RB: 'RB', FB: 'RB', WR: 'WR', TE: 'TE' },
     cols: ['cmp', 'patt', 'pyd', 'ptd', 'int', 'plng', 'ratt', 'ryd', 'rtd', 'rlng', 'rec', 'tgt', 'cyd', 'ctd', 'clng'],
     names: {
@@ -54,7 +54,40 @@ const LEAGUES = {
     watchGroups: { pyd: ['QB'], ryd: ['RB', 'QB'], cyd: ['WR', 'TE', 'RB'], rec: ['WR', 'TE', 'RB'], td: ['RB', 'WR', 'TE'] },
     summary: { QB: [['pyd', 'PASS YDS'], ['ptd', 'PASS TD']], RB: [['ryd', 'RUSH YDS'], ['rec', 'REC']], WR: [['cyd', 'REC YDS'], ['rec', 'REC']], TE: [['cyd', 'REC YDS'], ['rec', 'REC']] },
   },
+  nhl: {
+    sport: 'hockey', league: 'nhl', slate: 'day', days: 6, label: 'span',
+    groups: { C: 'F', LW: 'F', RW: 'F', F: 'F', D: 'D', G: 'G' },
+    cols: ['g', 'a', 'pts', 'pm', 'pim', 'sog', 'ppg', 'ppa', 'shg', 'toi', 'gs', 'ga', 'sa', 'sv'],
+    names: {
+      goals: [['g']], assists: [['a']], points: [['pts']], plusMinus: [['pm']], penaltyMinutes: [['pim']], shotsTotal: [['sog']],
+      powerPlayGoals: [['ppg']], powerPlayAssists: [['ppa']], shortHandedGoals: [['shg']], timeOnIcePerGame: [['toi', 'clock']],
+      gameStarted: [['gs']], goalsAgainst: [['ga']], shotsAgainst: [['sa']], saves: [['sv']],
+    },
+    labels: {},
+    derived: { ppp: r => r.ppg + r.ppa },
+    defense: ['g', 'a', 'pts', 'sog', 'ppp', 'pim', 'sv', 'ga', 'sa'],
+    watch: ['pts', 'sog', 'g', 'sv'],
+    watchGroups: { pts: ['F', 'D'], sog: ['F', 'D'], g: ['F', 'D'], sv: ['G'] },
+    summary: { F: [['pts', 'PTS'], ['sog', 'SOG']], D: [['pts', 'PTS'], ['sog', 'SOG']], G: [['sv', 'SV'], ['ga', 'GA']] },
+  },
+  mlb: {
+    sport: 'baseball', league: 'mlb', slate: 'day', days: 6, label: 'year',
+    groups: { SP: 'P', RP: 'P', P: 'P' }, groupDefault: 'H',
+    cols: ['ab', 'r', 'h', 'd2', 'd3', 'hr', 'rbi', 'bb', 'so', 'sb', 'outs', 'ha', 'ra', 'er', 'hra', 'bba', 'k', 'pc', 'bf'],
+    names: {},
+    namesBy: {
+      H: { atBats: [['ab']], runs: [['r']], hits: [['h']], doubles: [['d2']], triples: [['d3']], homeRuns: [['hr']], RBIs: [['rbi']], walks: [['bb']], strikeouts: [['so']], stolenBases: [['sb']] },
+      P: { innings: [['outs', 'ip']], hits: [['ha']], runs: [['ra']], earnedRuns: [['er']], homeRuns: [['hra']], walks: [['bba']], strikeouts: [['k']], pitches: [['pc']], battersFaced: [['bf']] },
+    },
+    labels: {},
+    derived: { s1: r => r.h - r.d2 - r.d3 - r.hr, tb: r => r.h + r.d2 + 2 * r.d3 + 3 * r.hr, hrr: r => r.h + r.r + r.rbi },
+    defense: ['h', 'tb', 'hrr', 'r', 'rbi', 'hr', 'bb', 'so', 'sb', 'k', 'outs', 'ha', 'er', 'bba'],
+    watch: ['tb', 'hrr', 'hr', 'k'],
+    watchGroups: { tb: ['H'], hrr: ['H'], hr: ['H'], k: ['P'] },
+    summary: { H: [['h', 'H'], ['hr', 'HR']], P: [['k', 'K'], ['er', 'ER']] },
+  },
 };
+LEAGUES.wnba = { ...LEAGUES.nba, league: 'wnba', label: 'year' };
 
 const META_COLS = ['e', 'd', 'o', 'h', 'w', 'sc', 's', 'st'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -99,16 +132,18 @@ async function cached(key, fresh, load) {
 function num(v, part) {
   if (v == null) return null;
   let s = String(v).trim();
+  if (part === 'ip') { const [w, f] = s.split('.'); const o = (+w || 0) * 3 + (+f || 0); return Number.isFinite(o) ? o : null; }
+  if (part === 'clock') { const [m, sec] = s.split(':'); const t = (+m || 0) + (+sec || 0) / 60; return Number.isFinite(t) ? Math.round(t * 10) / 10 : null; }
   if (part != null) s = s.split('-')[part] ?? '';
   const n = parseFloat(s.replace(/,/g, ''));
   return Number.isFinite(n) ? n : null;
 }
 
 // Turn one ESPN gamelog response into compact rows: [...META_COLS, ...L.cols]
-function parseGamelog(j, L, season) {
+function parseGamelog(j, L, season, group) {
   if (!j || !j.seasonTypes) return [];
-  const at = {};
-  (j.names || []).forEach((nm, i) => { for (const [k, p] of L.names[nm] || []) at[k] ??= [i, p]; });
+  const at = {}, names = L.namesBy?.[group] || L.names;
+  (j.names || []).forEach((nm, i) => { for (const [k, p] of names[nm] || []) at[k] ??= [i, p]; });
   (j.labels || []).forEach((lb, i) => { for (const [k, p] of L.labels[lb] || []) at[k] ??= [i, p]; });
   const rows = [], seen = new Set();
   for (const st of j.seasonTypes) {
@@ -201,9 +236,9 @@ async function buildLeague(key) {
     return a.map(p => ({
       id: String(p.id), n: p.displayName || p.fullName || '', t: t.abbr,
       p: p.position?.abbreviation || '', j: p.jersey || '', inj: p.injuries?.[0]?.status || '',
-    })).filter(p => p.id && L.groups[p.p]);
+    })).filter(p => p.id && (L.groups[p.p] || L.groupDefault));
   });
-  let players = rosters.flat().map(p => ({ ...p, g: L.groups[p.p] }));
+  let players = rosters.flat().map(p => ({ ...p, g: L.groups[p.p] || L.groupDefault }));
   if (LIMIT) players = players.slice(0, LIMIT);
   console.log(`${key}: season ${season}, ${teams.length} teams, ${players.length} players, ${games.length} games in window`);
 
@@ -213,9 +248,9 @@ async function buildLeague(key) {
     const url = s => `${WEB}/${L.sport}/${L.league}/athletes/${p.id}/gamelog?season=${s}`;
     const [cur, old] = await Promise.all([
       getJSON(url(season)).catch(() => null),
-      cached(`${key}/${prev}/${p.id}`, false, () => getJSON(url(prev)).then(j => parseGamelog(j, L, prev)).catch(() => null)),
+      cached(`${key}/${prev}/${p.id}`, false, () => getJSON(url(prev)).then(j => parseGamelog(j, L, prev, p.g)).catch(() => null)),
     ]);
-    p.rows = [...parseGamelog(cur, L, season), ...(old || [])].sort((a, b) => b[1].localeCompare(a[1]));
+    p.rows = [...parseGamelog(cur, L, season, p.g), ...(old || [])].sort((a, b) => b[1].localeCompare(a[1]));
     if (++done % 100 === 0) console.log(`  ${key}: ${done}/${players.length} game logs`);
   });
   players = players.filter(p => p.rows.length);
@@ -280,7 +315,7 @@ async function buildLeague(key) {
     if (!rs.length) rs = objs.get(p.id);
     const l10 = rs.slice(0, 10);
     const sum = Array.isArray(L.summary) ? L.summary : L.summary[p.g];
-    const s = sum.map(([k, lab]) => `${round1(l10.reduce((a, r) => a + r[k], 0) / l10.length)} ${lab}`).join(' · ');
+    const s = sum.map(([k, lab]) => `${round1(l10.reduce((a, r) => a + r[k], 0) / (l10.length || 1))} ${lab}`).join(' · ');
     return { id: p.id, n: p.n, t: p.t, p: p.p, g: p.g, j: p.j, inj: p.inj, s, last: rs[0]?.d || '' };
   }).sort((a, b) => a.n.localeCompare(b.n));
 
@@ -297,7 +332,7 @@ async function buildLeague(key) {
     await write(`t/${t.abbr}.json`, { cols: [...META_COLS, ...L.cols], players: Object.fromEntries(mine.map(p => [p.id, p.rows])) });
   }
   console.log(`${key}: done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { season, prev, label: key === 'nba' ? `${season - 1}-${String(season).slice(2)}` : String(season), players: index.length, games: games.length };
+  return { season, prev, label: L.label === 'span' ? `${season - 1}-${String(season).slice(2)}` : String(season), players: index.length, games: games.length };
 }
 
 const meta = { updated: new Date().toISOString(), source: 'ESPN', leagues: {} };

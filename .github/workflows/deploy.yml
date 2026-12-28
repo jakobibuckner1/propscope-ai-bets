@@ -3,8 +3,7 @@
 name: Update stats and deploy
 on:
   schedule:
-    - cron: '17 13 * * *'   # about 8 AM US Eastern
-    - cron: '17 21 * * *'   # about 4 PM US Eastern, after injury news
+    - cron: '23 */3 * * *'   # every 3 hours; live scores come straight from ESPN on the phone
   push:
     branches: [main]
   workflow_dispatch:
