@@ -251,6 +251,7 @@ function renderHome() {
     <div class="sbar">${icon.search}<input id="q" type="search" placeholder="Search any player" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" aria-label="Search players"></div>
     <div class="results" id="results"></div>
   </section>
+  <section id="picks"></section>
   ${sav.length ? `<section class="saved"><div class="sh"><h2>Starred</h2></div><div class="chips">${chipList(sav)}</div></section>` : ''}
   ${rec.length ? `<section class="saved"><div class="sh"><h2>Recent</h2><button class="chip" data-act="clear-recent" style="min-height:32px">Clear</button></div><div class="chips">${chipList(rec)}</div></section>` : ''}
   <section>
@@ -261,6 +262,7 @@ function renderHome() {
   ${c.research ? '<section id="watch"></section>' : ''}
   ${footer(c.research)}`;
   $('#q').addEventListener('input', search);
+  get('picks.json').then(d => { if (tok === S.tok) renderPicks(d); }).catch(() => {});
   if (c.research) league(lg).then(L => { if (tok === S.tok) renderWatch(L); }).catch(() => {});
   loadGames(tok);
 }
@@ -452,11 +454,44 @@ function footer(research) {
   const when = m?.updated ? new Date(m.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   return `<footer>
     <p>${research ? `Player stats from ESPN${when ? `, updated ${esc(when)}` : ''}. ` : ''}<span id="live-note"></span></p>
-    <p>PropScope shows past results. It doesn't predict or sell picks. For research and entertainment, 21+. Gambling problem? Call 1-800-GAMBLER.</p>
+    <p>PropScope's picks are a reading of past results, not a promise, and it never sells picks. For research and entertainment, 21+. Gambling problem? Call 1-800-GAMBLER.</p>
   </footer>`;
 }
 function showError(e) {
   app.innerHTML = `<div class="err"><b>Couldn't load the data.</b><br>${esc(e.message || e)}<br><button class="chip" style="margin-top:10px" data-act="retry">Try again</button></div>`;
+}
+
+// ---------- picks of the day ----------
+function renderPicks(d) {
+  const box = $('#picks');
+  if (!box) return;
+  const now = Date.now();
+  const list = (d.picks || []).filter(p => Date.parse(p.date) > now).slice(0, 15);
+  const when = d.updated ? clock(d.updated) : '';
+  if (!list.length) {
+    box.innerHTML = `<div class="sh"><h2>Top picks of the day</h2></div><p class="note">No picks right now. New ones come in with the next batch of games; the list refreshes every 3 hours.</p>`;
+    return;
+  }
+  const rate = (lab, r) => (r ? `<span><small>${lab}</small><b class="${tone(pct(r[0], r[1]))}">${r[0]}/${r[1]}</b></span>` : '');
+  const card = (p, i) => {
+    const day = dayName(localDay(new Date(p.date)));
+    return `<a class="pick" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
+      <div class="pk-top">
+        <span class="pk-rank">${i + 1}</span>
+        <span class="who"><b>${esc(p.n)}</b><small>${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(day === 'Today' ? '' : day + ' ')}${esc(clock(p.date))} · ${esc(p.lg.toUpperCase())}</small></span>
+        <span class="pk-bet ${esc(p.side)}"><small>${esc(p.side)}</small><b>${esc(p.line)}</b><small>${esc(p.lab)}</small></span>
+      </div>
+      <div class="pk-rates">${rate('L5', p.r5)}${rate('L10', p.r10)}${p.rs ? `<span><small>Season</small><b>${pct(p.rs[0], p.rs[1])}%</b></span>` : ''}${rate('H2H', p.h2h)}<span class="pk-score"><small>Score</small><b>${esc(p.score)}</b></span></div>
+      <ul class="pk-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+      ${p.risk ? `<p class="pk-risk"><b>Watch out:</b> ${esc(p.risk)}</p>` : ''}
+    </a>`;
+  };
+  const shown = S.picksAll ? list : list.slice(0, 5);
+  box.innerHTML = `<div class="sh"><h2>Top ${list.length} picks of the day</h2></div>
+    <p class="note pk-how">PropScope's best over/under spots for upcoming games. The score (out of 100) weighs the last 10 and last 5 games, the matchup, head to head and home/road splits. Each line sits where the player's season splits 50/50, about where books open; tap a pick to try your book's line.${when ? ` Updated ${esc(when)}.` : ''}</p>
+    <div class="picks">${shown.map(card).join('')}</div>
+    ${list.length > 5 ? `<button class="chip pk-more" data-act="picks-all">${S.picksAll ? 'Show top 5' : `Show all ${list.length}`}</button>` : ''}
+    <p class="note">Picks come from past results only, with no inside information. No pick is a sure thing.</p>`;
 }
 
 // ---------- player ----------
@@ -482,6 +517,9 @@ async function renderPlayer(lg, id) {
   }
   if (S.pendingStat && list.includes(S.pendingStat)) S.ui.stat = S.pendingStat;
   S.pendingStat = null;
+  const pk = S.pendingPick;
+  if (pk && list.includes(pk.stat)) { S.ui.stat = pk.stat; S.ui.side = pk.side; S.ui.range = 'L10'; S.ui.split = 'all'; S.ui.bar = null; S.lines[key + '-' + pk.stat] = pk.line; }
+  S.pendingPick = null;
   if (!list.includes(S.ui.stat)) S.ui.stat = list[0];
   S.ctx = { L, lg, p, games, list };
 
@@ -642,6 +680,8 @@ function logTable(lg, p, rows, title, sub) {
 document.addEventListener('click', async e => {
   const a = e.target.closest('a[data-stat]');
   if (a) S.pendingStat = a.dataset.stat;
+  const pa = e.target.closest('a[data-pick]');
+  if (pa) { const [stat, side, line] = pa.dataset.pick.split('|'); S.pendingPick = { stat, side, line: +line }; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act, v = b.dataset.v, ui = S.ui;
@@ -649,6 +689,7 @@ document.addEventListener('click', async e => {
     setLeague(v);
     if (location.hash === '#' + v) renderHome(); else location.hash = v;
   } else if (act === 'retry') route();
+  else if (act === 'picks-all') { S.picksAll = !S.picksAll; get('picks.json').then(renderPicks).catch(() => {}); }
   else if (act === 'reload') { $('#games').innerHTML = '<p class="empty">Loading live scores…</p>'; loadGames(S.tok); }
   else if (act === 'day' || act === 'sub') {
     if (act === 'day') S.day[S.lg] = v; else store.set('sub:' + S.lg, v);

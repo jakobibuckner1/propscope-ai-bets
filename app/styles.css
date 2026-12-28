@@ -228,3 +228,27 @@ footer p{margin:0 0 6px}
 .sets{display:flex;gap:12px;font:700 19px/1 var(--cond);font-variant-numeric:tabular-nums}
 .sets i{font-style:normal;min-width:12px;text-align:center}
 .lb td:nth-child(2){max-width:190px;overflow:hidden;text-overflow:ellipsis}
+
+/* picks of the day */
+.pk-how{margin:-4px 0 12px}
+.picks{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.pick{display:block;background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgb(0 0 0/.06)}
+.pk-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
+.pk-rank{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:700 16px/1 var(--cond)}
+.pk-top .who{display:flex;flex-direction:column;line-height:1.2}
+.pk-top .who b{font-weight:700;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-bet{display:flex;flex-direction:column;align-items:center;min-width:72px;padding:6px 8px;border-radius:10px;line-height:1}
+.pk-bet b{font:700 24px/1 var(--cond);margin:2px 0}
+.pk-bet small{font:700 12px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase;color:inherit;opacity:.85}
+.pk-bet.over{background:var(--hit-bg);color:var(--hit)}
+.pk-bet.under{background:var(--mid-bg);color:var(--mid)}
+.pk-rates{display:flex;gap:14px;margin:10px 0 4px;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.pk-rates span{display:flex;flex-direction:column;line-height:1.1}
+.pk-rates small{font:700 11px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase}
+.pk-rates b{font:700 18px/1.2 var(--cond)}
+.pk-rates .pk-score{margin-left:auto;text-align:right}
+.pk-why{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.4}
+.pk-why li+li{margin-top:3px}
+.pk-risk{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.pk-risk b{color:var(--miss)}
+.pk-more{margin-top:10px}

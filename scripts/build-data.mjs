@@ -19,6 +19,9 @@ const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 const LEAGUES = {
   nba: {
     sport: 'basketball', league: 'nba', slate: 'day', days: 6, label: 'span',
+    gnames: { G: 'guards', F: 'forwards', C: 'centers' },
+    picks: { pts: [11.5], reb: [4.5], ast: [3.5], tpm: [1.5], pra: [19.5] },
+    role: (a, g) => a.min >= 24,
     groups: { PG: 'G', SG: 'G', G: 'G', SF: 'F', PF: 'F', F: 'F', C: 'C' },
     cols: ['min', 'pts', 'reb', 'ast', 'tpm', 'tpa', 'fgm', 'fga', 'ftm', 'fta', 'stl', 'blk', 'tov', 'pf'],
     names: {
@@ -39,6 +42,9 @@ const LEAGUES = {
   },
   nfl: {
     sport: 'football', league: 'nfl', slate: 'week', days: 7, label: 'year',
+    gnames: { QB: 'quarterbacks', RB: 'running backs', WR: 'wide receivers', TE: 'tight ends' },
+    picks: { pyd: [179.5, ['QB']], ryd: [34.5, ['RB', 'QB']], cyd: [34.5, ['WR', 'TE', 'RB']], rec: [2.5, ['WR', 'TE', 'RB']] },
+    role: (a, g) => (g === 'QB' ? a.patt >= 20 : g === 'RB' ? a.ratt >= 8 || a.tgt >= 4 : a.tgt >= 4),
     groups: { QB: 'QB', RB: 'RB', FB: 'RB', WR: 'WR', TE: 'TE' },
     cols: ['cmp', 'patt', 'pyd', 'ptd', 'int', 'plng', 'ratt', 'ryd', 'rtd', 'rlng', 'rec', 'tgt', 'cyd', 'ctd', 'clng'],
     names: {
@@ -56,6 +62,9 @@ const LEAGUES = {
   },
   nhl: {
     sport: 'hockey', league: 'nhl', slate: 'day', days: 6, label: 'span',
+    gnames: { F: 'forwards', D: 'defensemen', G: 'goalies' },
+    picks: { sog: [1.5, ['F', 'D']], pts: [0.5, ['F', 'D']] },
+    role: (a, g) => a.toi >= (g === 'D' ? 19 : 16),
     groups: { C: 'F', LW: 'F', RW: 'F', F: 'F', D: 'D', G: 'G' },
     cols: ['g', 'a', 'pts', 'pm', 'pim', 'sog', 'ppg', 'ppa', 'shg', 'toi', 'gs', 'ga', 'sa', 'sv'],
     names: {
@@ -72,6 +81,9 @@ const LEAGUES = {
   },
   mlb: {
     sport: 'baseball', league: 'mlb', slate: 'day', days: 6, label: 'year',
+    gnames: { H: 'hitters', P: 'pitchers' },
+    picks: { tb: [1.5, ['H']], hrr: [1.5, ['H']] },
+    role: (a, g) => a.ab >= 3.3,
     groups: { SP: 'P', RP: 'P', P: 'P' }, groupDefault: 'H',
     cols: ['ab', 'r', 'h', 'd2', 'd3', 'hr', 'rbi', 'bb', 'so', 'sb', 'outs', 'ha', 'ra', 'er', 'hra', 'bba', 'k', 'pc', 'bf'],
     names: {},
@@ -87,7 +99,7 @@ const LEAGUES = {
     summary: { H: [['h', 'H'], ['hr', 'HR']], P: [['k', 'K'], ['er', 'ER']] },
   },
 };
-LEAGUES.wnba = { ...LEAGUES.nba, league: 'wnba', label: 'year' };
+LEAGUES.wnba = { ...LEAGUES.nba, league: 'wnba', label: 'year', role: a => a.min >= 22 };
 
 const META_COLS = ['e', 'd', 'o', 'h', 'w', 'sc', 's', 'st'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -203,6 +215,104 @@ function parseEvent(ev) {
   };
 }
 
+// ---------- picks of the day ----------
+// No sportsbook lines are available, so each pick is judged against the player's season average
+// rounded to the nearest .5, which is about where books open. Picks are ranked on how often the
+// player cleared that line lately, the matchup, head to head and home/road splits.
+const PICK_LABEL = {
+  pts: ['points', 'PTS'], reb: ['rebounds', 'REB'], ast: ['assists', 'AST'], tpm: ['threes made', '3PM'], pra: ['points + rebounds + assists', 'PRA'],
+  pyd: ['passing yards', 'PASS YDS'], ryd: ['rushing yards', 'RUSH YDS'], cyd: ['receiving yards', 'REC YDS'], rec: ['receptions', 'REC'],
+  sog: ['shots on goal', 'SOG'], tb: ['total bases', 'TB'], hrr: ['hits + runs + RBIs', 'H+R+RBI'],
+};
+const ALLPICKS = [];
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(round1(v)));
+const cap = w => w[0].toUpperCase() + w.slice(1);
+
+function findPicks(key, L, { players, objs, games, defense, teams, season, now }) {
+  if (!L.picks) return [];
+  const t = now.getTime();
+  const next = {};
+  for (const g of games) {
+    const at = Date.parse(g.date);
+    if (g.state !== 'pre' || at < t || at > t + 30 * 36e5) continue;
+    next[g.home.abbr] ??= { o: g.away.abbr, h: 1, g };
+    next[g.away.abbr] ??= { o: g.home.abbr, h: 0, g };
+  }
+  const short = Object.fromEntries(teams.map(x => [x.abbr, x.short || x.abbr]));
+  const nT = Object.keys(defense.teams).length;
+  const cut = etDate(new Date(t - 21 * 864e5));
+  const frac = ([h, n]) => (n ? h / n : 0);
+  const out = [];
+  for (const p of players) {
+    const nx = next[p.t];
+    if (!nx || p.inj) continue;
+    const all = objs.get(p.id);
+    let base = all.filter(r => r.s === season), thisSeason = true;
+    if (base.length < 8) { base = all.slice(0, 20); thisSeason = false; }
+    if (base.length < 8 || base[0].d < cut) continue;
+    // Regulars only: books rarely post props for bench players.
+    const l10rows = base.slice(0, 10), av = {};
+    for (const c of L.cols) av[c] = l10rows.reduce((a, r) => a + (r[c] || 0), 0) / l10rows.length;
+    if (L.role && !L.role(av, p.g)) continue;
+    let best = null;
+    for (const [k, [minLine, okGroups]] of Object.entries(L.picks)) {
+      if (okGroups && !okGroups.includes(p.g)) continue;
+      const vals = base.map(r => r[k]);
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      // The fair line: the .5 mark where this season splits closest to 50/50 (ties go to the one nearest the average).
+      let line = null, gap = 2;
+      for (const c of new Set(vals.flatMap(v => [Math.floor(v) + 0.5, Math.floor(v) - 0.5]))) {
+        if (c < 0) continue;
+        const gp = Math.abs(vals.filter(v => v > c).length / vals.length - 0.5);
+        if (gp < gap - 1e-9 || (Math.abs(gp - gap) < 1e-9 && Math.abs(c - avg) < Math.abs(line - avg))) { line = c; gap = gp; }
+      }
+      // Skip lopsided lines (a player who clears 0.5 points 70% of the time has no fair .5 line).
+      if (line == null || line < minLine || gap > 0.12) continue;
+      const sd = Math.sqrt(vals.reduce((a, v) => a + (v - avg) ** 2, 0) / vals.length) || 1;
+      const l10 = base.slice(0, 10), avg10 = l10.reduce((a, r) => a + r[k], 0) / l10.length;
+      const def = defense.teams[nx.o]?.[p.g]?.[k];
+      for (const side of ['over', 'under']) {
+        const hit = v => (side === 'over' ? v > line : v < line);
+        const rate = rows => [rows.filter(r => hit(r[k])).length, rows.length];
+        const r5 = rate(base.slice(0, 5)), r10 = rate(l10), rs = rate(base);
+        const ven = rate(base.filter(r => r.h === nx.h)), h2h = rate(all.filter(r => r.o === nx.o));
+        // 0 = the toughest matchup for this side, 1 = the friendliest
+        const m = def ? (side === 'over' ? def[1] - 1 : nT - def[1]) / (nT - 1) : 0.5;
+        if (frac(r10) < 0.7 || frac(r5) < 0.6 || m < 0.4) continue;
+        // A line that splits 55/45 starts the 55 side ahead, so take that head start off recent form.
+        const lift = frac(rs) - 0.5;
+        const z = Math.max(-1, Math.min(1, (side === 'over' ? avg10 - line : line - avg10) / sd));
+        const score = 0.33 * (frac(r10) - lift) + 0.2 * (frac(r5) - lift) + 0.2 * m
+          + 0.11 * (h2h[1] >= 2 ? frac(h2h) : 0.5) + 0.11 * (ven[1] >= 4 ? frac(ven) : 0.5) + 0.05 * z;
+        if (!best || score > best.score) best = { k, side, line, r5, r10, rs, ven, h2h, def, m, avg10, score };
+      }
+    }
+    if (!best) continue;
+    const { k, side, line, r5, r10, rs, ven, h2h, def, m, avg10 } = best;
+    const lab = PICK_LABEL[k][0], opp = short[nx.o] || nx.o, where = nx.h ? 'home' : 'road';
+    const why = [`Went ${side} ${fmt(line)} in ${r10[0]} of the last ${r10[1]} games${r5[0] === r5[1] ? ', including all of the last 5' : ''}, averaging ${fmt(avg10)}.`];
+    const extra = [];
+    const rankFrom = def ? (side === 'over' ? nT - def[1] + 1 : def[1]) : null;
+    if (def && m >= 0.6) extra.push([m, `The ${opp} allow the ${rankFrom === 1 ? '' : ordinal(rankFrom) + '-'}${side === 'over' ? 'most' : 'fewest'} ${lab} to ${L.gnames[p.g]}: ${fmt(def[0])} a game, all ${L.gnames[p.g]} combined.`]);
+    if (h2h[1] >= 2 && frac(h2h) >= 0.6) extra.push([frac(h2h), `${cap(side)} in ${h2h[0]} of ${h2h[1]} games against the ${opp} over the last two seasons.`]);
+    if (ven[1] >= 4 && frac(ven) >= 0.65) extra.push([frac(ven), `${cap(side)} in ${ven[0]} of ${ven[1]} ${where} games${thisSeason ? ' this season' : ' lately'}.`]);
+    if (thisSeason && frac(r10) - frac(rs) >= 0.25) extra.push([0.6 + frac(r10) - frac(rs), `Trending: ${side} in ${Math.round(100 * frac(rs))}% of games this season, but ${Math.round(100 * frac(r10))}% of the last 10.`]);
+    extra.sort((a, b) => b[0] - a[0]);
+    why.push(...extra.slice(0, 2).map(x => x[1]));
+    let risk = '';
+    if (h2h[1] >= 2 && frac(h2h) <= 0.4) risk = `Only ${h2h[0]} of ${h2h[1]} ${side} against the ${opp} over the last two seasons.`;
+    else if (ven[1] >= 4 && frac(ven) < 0.5) risk = `Just ${ven[0]} of ${ven[1]} ${side} in ${where} games.`;
+    else if (def && m < 0.5) risk = `Middle-of-the-pack matchup: the ${opp} rank ${ordinal(rankFrom)} in ${lab} ${side === 'over' ? 'allowed' : 'held'} to ${L.gnames[p.g]}.`;
+    out.push({
+      lg: key, id: p.id, n: p.n, t: p.t, p: p.p, o: nx.o, h: nx.h, date: nx.g.date, gid: nx.g.id,
+      k, lab: PICK_LABEL[k][1], side, line, score: Math.round(best.score * 100),
+      r5, r10, rs: thisSeason ? rs : null, h2h: h2h[1] ? h2h : null, why, risk,
+    });
+  }
+  return out;
+}
+
 async function buildLeague(key) {
   const L = LEAGUES[key];
   const base = `${SITE}/${L.sport}/${L.league}`;
@@ -309,6 +419,8 @@ async function buildLeague(key) {
       .slice(0, 10);
   }
 
+  ALLPICKS.push(...findPicks(key, L, { players, objs, games, defense, teams, season, now }));
+
   // Index: one entry per player with a short recent-form summary
   const index = players.map(p => {
     let rs = objs.get(p.id).filter(r => r.s === season);
@@ -339,4 +451,14 @@ const meta = { updated: new Date().toISOString(), source: 'ESPN', leagues: {} };
 for (const k of ONLY) meta.leagues[k] = await buildLeague(k);
 await mkdir(OUT, { recursive: true });
 await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
+// Best first, at most 3 from one game; extras let the app fill in as games start.
+ALLPICKS.sort((a, b) => b.score - a.score || b.r10[0] - a.r10[0]);
+const perGame = {}, picks = [];
+for (const p of ALLPICKS) {
+  const g = p.lg + p.gid;
+  perGame[g] = (perGame[g] || 0) + 1;
+  if (perGame[g] <= 3 && picks.length < 40) picks.push(p);
+}
+await writeFile(path.join(OUT, 'picks.json'), JSON.stringify({ updated: meta.updated, picks }));
+console.log(`picks: ${ALLPICKS.length} candidates, kept ${picks.length}`);
 console.log(`wrote ${OUT} (${requests} requests)`);

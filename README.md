@@ -3,6 +3,23 @@
 A phone-first sports app: live scores and lines for every major sport, plus player-prop research for the
 NFL, NBA, NHL, MLB and WNBA. Pick a player and a stat, type a line, and see how often they cleared it.
 
+## Top 15 picks of the day
+
+The front page ranks the best over/under spots for the next day's games (NFL, NBA, NHL, and MLB and
+WNBA in season). ESPN publishes no sportsbook prop lines, so each pick uses a fair line: the .5 mark
+where the player's season splits closest to 50/50. Only regular-rotation players count, and lopsided
+lines are skipped. The score (out of 100) weighs:
+
+- the last 10 games (33%) and last 5 games (20%) against that line, minus any head start the line gives one side,
+- the matchup: what the opponent allows to the player's position, ranked (20%),
+- head to head over the last two seasons (11%) and home/road splits (11%),
+- how far the recent average sits past the line (5%).
+
+Each pick needs at least 7 of the last 10 and 3 of the last 5, and no tough matchup. At most 3 picks come
+from one game. Each card lists the reasons and a "watch out" when one signal disagrees. Tapping a pick
+opens the player with that stat, side and line filled in. Picks refresh with the stats every 3 hours,
+and games that have started drop off the list.
+
 ## Scores and lines
 
 - **Live now first**: games in progress at the top, then later today, then finals. Scores refresh every
@@ -30,7 +47,7 @@ NFL, NBA, NHL, MLB and WNBA. Pick a player and a stat, type a line, and see how 
 - **Players to watch**: top recent averages among players with a game coming up.
 - Search every league at once, starred and recent players, dark mode, installs to the home screen.
 
-It shows past results only. It doesn't predict anything or sell picks.
+The picks are a reading of past results, not a promise, and PropScope never sells picks.
 
 ## How it works
 
