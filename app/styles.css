@@ -252,3 +252,25 @@ footer p{margin:0 0 6px}
 .pk-risk{margin:6px 0 0;font-size:13px;color:var(--mute)}
 .pk-risk b{color:var(--miss)}
 .pk-more{margin-top:10px}
+
+/* how the picks did */
+.rec{display:flex;gap:18px;flex-wrap:wrap;background:var(--card);border-radius:14px;padding:12px 14px}
+.rec div{display:flex;flex-direction:column;line-height:1.15}
+.rec small{font:700 11px/1.2 var(--cond);letter-spacing:.5px;text-transform:uppercase}
+.rec b{font:700 22px/1.2 var(--cond)}
+#record .day small{font:600 14px/1 Barlow,sans-serif;margin-left:2px}
+.rlist{background:var(--card);border-radius:14px;padding:2px 12px}
+.rrow{display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:10px;min-height:54px;padding:6px 0}
+.rrow+.rrow{border-top:1px solid var(--rule)}
+.rrow .who{display:flex;flex-direction:column;line-height:1.25}
+.rrow .who b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .who small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ri{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--chip);color:var(--mute)}
+.rrow.hit .ri{background:var(--hit-bg);color:var(--hit)}
+.rrow.miss .ri{background:var(--miss-bg);color:var(--miss)}
+.rrow.live .ri{color:var(--miss);animation:pulse 1.6s ease-in-out infinite}
+.rv{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;text-align:right}
+.rv b{font:700 22px/1 var(--cond)}
+.rrow.hit .rv b,.rrow.hit .rv small{color:var(--hit)}
+.rrow.miss .rv b,.rrow.miss .rv small{color:var(--miss)}
+@media (prefers-reduced-motion:reduce){.rrow.live .ri{animation:none}}

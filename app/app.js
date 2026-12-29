@@ -252,6 +252,7 @@ function renderHome() {
     <div class="results" id="results"></div>
   </section>
   <section id="picks"></section>
+  <section id="record"></section>
   ${sav.length ? `<section class="saved"><div class="sh"><h2>Starred</h2></div><div class="chips">${chipList(sav)}</div></section>` : ''}
   ${rec.length ? `<section class="saved"><div class="sh"><h2>Recent</h2><button class="chip" data-act="clear-recent" style="min-height:32px">Clear</button></div><div class="chips">${chipList(rec)}</div></section>` : ''}
   <section>
@@ -263,6 +264,7 @@ function renderHome() {
   ${footer(c.research)}`;
   $('#q').addEventListener('input', search);
   get('picks.json').then(d => { if (tok === S.tok) renderPicks(d); }).catch(() => {});
+  showRecord(tok);
   if (c.research) league(lg).then(L => { if (tok === S.tok) renderWatch(L); }).catch(() => {});
   loadGames(tok);
 }
@@ -302,6 +304,7 @@ async function loadGames(tok) {
   if (note) note.textContent = events ? `Scores from ESPN, checked ${clock(new Date().toISOString())}${live ? ', refreshing every 30 seconds' : ''}.` : cached && games ? 'Live scores are unavailable right now, so this is the saved schedule.' : '';
   // Keep it fresh while the page is open: every 30 s during live games, every 5 min otherwise.
   stopTimer();
+  if (S.rec?.tok === tok) liveGrade(tok);
   if (events) S.timer = setTimeout(() => { if (tok === S.tok && !document.hidden) loadGames(tok); }, live ? 30e3 : 300e3);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.cur == null && $('#games')) loadGames(S.tok); });
@@ -466,10 +469,10 @@ function renderPicks(d) {
   const box = $('#picks');
   if (!box) return;
   const now = Date.now();
-  const list = (d.picks || []).filter(p => Date.parse(p.date) > now).slice(0, 15);
+  const all = d.picks || [], list = all.filter(p => Date.parse(p.date) > now).slice(0, 15);
   const when = d.updated ? clock(d.updated) : '';
   if (!list.length) {
-    box.innerHTML = `<div class="sh"><h2>Top picks of the day</h2></div><p class="note">No picks right now. New ones come in with the next batch of games; the list refreshes every 3 hours.</p>`;
+    box.innerHTML = `<div class="sh"><h2>Top picks of the day</h2></div><p class="note">${all.length ? 'All of the current picks are underway; see how they do below.' : 'No picks right now.'} New picks come with the next update, every few hours.</p>`;
     return;
   }
   const rate = (lab, r) => (r ? `<span><small>${lab}</small><b class="${tone(pct(r[0], r[1]))}">${r[0]}/${r[1]}</b></span>` : '');
@@ -487,11 +490,119 @@ function renderPicks(d) {
     </a>`;
   };
   const shown = S.picksAll ? list : list.slice(0, 5);
-  box.innerHTML = `<div class="sh"><h2>Top ${list.length} picks of the day</h2></div>
+  box.innerHTML = `<div class="sh"><h2>Top ${all.length} picks of the day</h2>${list.length < all.length ? `<span>${list.length} still to play</span>` : ''}</div>
     <p class="note pk-how">PropScope's best over/under spots for upcoming games. The score (out of 100) weighs the last 10 and last 5 games, the matchup, head to head and home/road splits. Each line sits where the player's season splits 50/50, about where books open; tap a pick to try your book's line.${when ? ` Updated ${esc(when)}.` : ''}</p>
     <div class="picks">${shown.map(card).join('')}</div>
     ${list.length > 5 ? `<button class="chip pk-more" data-act="picks-all">${S.picksAll ? 'Show top 5' : `Show all ${list.length}`}</button>` : ''}
     <p class="note">Picks come from past results only, with no inside information. No pick is a sure thing.</p>`;
+}
+
+// ---------- how the picks did ----------
+// Grading matches scripts/build-data.mjs: the game's ESPN box score decides it.
+const BOX = {
+  pts: (m, lg) => (lg === 'nhl' ? m.goals + m.assists : m.points),
+  reb: m => m.rebounds, ast: m => m.assists, pra: m => m.points + m.rebounds + m.assists,
+  tpm: m => m['threePointFieldGoalsMade-threePointFieldGoalsAttempted'],
+  pyd: m => m.passingYards, ryd: m => m.rushingYards, cyd: m => m.receivingYards, rec: m => m.receptions,
+  sog: m => m.shotsTotal, hrr: m => m.hits + m.runs + m.RBIs,
+};
+function boxLine(sum, pid) {
+  let m = null;
+  for (const team of sum?.boxscore?.players || []) for (const st of team.statistics || []) {
+    const a = (st.athletes || []).find(x => String(x.athlete?.id) === String(pid));
+    if (!a || a.didNotPlay || !a.stats?.length) continue;
+    m ??= {};
+    (st.keys || []).forEach((key, i) => { if (!(key in m)) m[key] = parseFloat(/[-/]/.test(key) ? String(a.stats[i]).split(/[-/]/)[0] : a.stats[i]); });
+  }
+  return m;
+}
+function gradePick(p, sum) {
+  const st = sum?.header?.competitions?.[0]?.status?.type;
+  if (!st) return null;
+  if (/POSTPONED|CANCEL|SUSPENDED|FORFEIT/.test(st.name || '')) return { status: 'void', note: st.description || 'Not played' };
+  const m = boxLine(sum, p.id), v = m && BOX[p.k] ? BOX[p.k](m, p.lg) : NaN, ok = Number.isFinite(v);
+  if (!st.completed) return { status: 'live', v: ok ? v : null };
+  if (!ok) return { status: 'void', note: 'Did not play' };
+  return { status: v === p.line ? 'push' : (p.side === 'over' ? v > p.line : v < p.line) ? 'hit' : 'miss', v };
+}
+const pickKey = p => [p.lg, p.gid, p.id, p.k, p.side].join(':');
+
+async function showRecord(tok) {
+  const [res, pk] = await Promise.all([get('results.json').catch(() => null), get('picks.json').catch(() => null)]);
+  if (tok !== S.tok || (!res && !pk)) return;
+  const list = (res?.picks || []).map(p => ({ ...p }));
+  const have = new Set(list.map(p => p.key));
+  // Picks shown since the last update whose games have started
+  for (const p of pk?.picks || []) if (!have.has(pickKey(p)) && Date.parse(p.date) < Date.now()) list.push({ ...p, key: pickKey(p), status: 'pending' });
+  S.rec = { tok, list, all: res?.all || [0, 0, 0, 0], boxes: S.rec?.boxes || {} };
+  paintRecord();
+  liveGrade(tok);
+}
+
+async function liveGrade(tok) {
+  const R2 = S.rec;
+  if (!R2 || R2.tok !== tok || !web()) return;
+  const due = R2.list.filter(p => (p.status === 'pending' || p.live) && Date.parse(p.date) < Date.now());
+  const games = [...new Set(due.map(p => p.lg + ':' + p.gid))].slice(0, 12);
+  await Promise.all(games.map(g => {
+    const c = R2.boxes[g];
+    if (c && (c.final || c.busy || Date.now() - c.t < 55e3)) return c.busy;
+    const [lg, gid] = g.split(':'), ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
+    const busy = fetch(`${ESPN}${SPORTS[lg].path}/summary?event=${gid}`, { signal: ctl.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(sum => { R2.boxes[g] = { t: Date.now(), sum, final: !!sum?.header?.competitions?.[0]?.status?.type?.completed }; })
+      .catch(() => { R2.boxes[g] = { ...c, t: Date.now(), busy: null }; })
+      .finally(() => clearTimeout(t));
+    R2.boxes[g] = { ...c, busy };
+    return busy;
+  }));
+  if (tok !== S.tok || S.rec !== R2) return;
+  for (const p of due) {
+    const r = gradePick(p, R2.boxes[p.lg + ':' + p.gid]?.sum);
+    if (!r) continue;
+    if (r.status === 'live') Object.assign(p, { live: true, v: r.v });
+    else Object.assign(p, r, { live: false, fresh: true });
+  }
+  paintRecord();
+}
+
+function paintRecord() {
+  const box = $('#record'), R2 = S.rec;
+  if (!box || !R2) return;
+  const now = Date.now(), list = R2.list.filter(p => Date.parse(p.date) < now).sort((a, b) => byDate(b, a) || a.rank - b.rank);
+  if (!list.length) {
+    box.innerHTML = `<div class="sh"><h2>How the picks did</h2></div><p class="note">Results show here once the first picks' games are played.</p>`;
+    return;
+  }
+  const tally = l => { const h = l.filter(p => p.status === 'hit').length, m = l.filter(p => p.status === 'miss').length; return { h, m, s: h + m ? `${h}-${m} (${pct(h, h + m)}%)` : '—' }; };
+  const fresh = list.filter(p => p.fresh), all = { h: R2.all[0] + fresh.filter(p => p.status === 'hit').length, m: R2.all[1] + fresh.filter(p => p.status === 'miss').length };
+  const voids = R2.all[3] + fresh.filter(p => p.status === 'void').length;
+  const wk = tally(list.filter(p => Date.parse(p.date) > now - 7 * 864e5));
+  const byLg = RESEARCH.map(lg => [lg, tally(list.filter(p => p.lg === lg))]).filter(([, t]) => t.h + t.m);
+  const row = p => {
+    const st = p.live ? 'live' : p.status === 'pending' ? 'wait' : p.status;
+    const icon = { hit: '✓', miss: '✗', push: '=', void: '–', live: '●', wait: '…' }[st];
+    const right = st === 'live' ? `<b>${p.v ?? '–'}</b><small>so far</small>` : st === 'wait' ? '<small>Waiting</small>'
+      : st === 'void' ? `<small>${esc(p.note || 'No action')}</small>` : `<b>${esc(r1(p.v))}</b><small>${st === 'hit' ? 'Hit' : st === 'miss' ? 'Miss' : 'Push'}</small>`;
+    return `<a class="rrow ${st}" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
+      <span class="ri" aria-label="${esc(st)}">${icon}</span>
+      <span class="who"><b>${esc(p.n)}</b><small>${esc(p.side.toUpperCase())} ${esc(p.line)} ${esc(p.lab)} · ${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(p.lg.toUpperCase())}</small></span>
+      <span class="rv">${right}</span></a>`;
+  };
+  const days = [...new Set(list.map(p => localDay(new Date(p.date))))];
+  const dayBlock = d => {
+    const l = list.filter(p => localDay(new Date(p.date)) === d), t = tally(l), open = l.filter(p => p.status === 'pending' || p.live).length;
+    return `<h3 class="day">${esc(dayName(d))}<small>${t.h + t.m ? ` · ${t.h} of ${t.h + t.m} hit` : ''}${open ? ` · ${open} in progress` : ''}</small></h3><div class="rlist">${l.map(row).join('')}</div>`;
+  };
+  box.innerHTML = `<div class="sh"><h2>How the picks did</h2></div>
+    <div class="rec">
+      <div><small>Last 7 days</small><b class="${wk.h + wk.m ? tone(pct(wk.h, wk.h + wk.m)) : ''}">${wk.s}</b></div>
+      <div><small>All time</small><b>${all.h + all.m ? `${all.h}-${all.m}` : '—'}</b></div>
+      ${byLg.map(([lg, t]) => `<div><small>${esc(SPORTS[lg].name)}</small><b>${t.h}-${t.m}</b></div>`).join('')}
+    </div>
+    ${days.slice(0, 2).map(dayBlock).join('')}
+    ${days.length > 2 ? `<details class="more"><summary>Earlier results</summary>${days.slice(2).map(dayBlock).join('')}</details>` : ''}
+    <p class="note">Every pick that made the top 15 before its game counts, even if a later update dropped it. Graded from ESPN box scores. A player who didn't play is no action and doesn't count${voids ? ` (${voids} so far)` : ''}.</p>`;
 }
 
 // ---------- player ----------

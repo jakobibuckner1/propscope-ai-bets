@@ -4,13 +4,16 @@
 //   node scripts/build-data.mjs [outDir]        (default: app/data)
 // Completed seasons are cached in .cache/ so later runs fetch less.
 
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'app/data'));
 const CACHE = path.resolve(process.env.PROPSCOPE_CACHE || path.join(ROOT, '.cache'));
+// Every pick ever shown, and how it did. The workflow keeps it on the pick-history branch.
+const HISTORY = path.resolve(process.env.PROPSCOPE_HISTORY || path.join(ROOT, '.history/history.json'));
+const SEEDS = path.join(path.dirname(HISTORY), 'seed');
 const ONLY = (process.env.LEAGUES || 'nba,nfl,nhl,mlb,wnba').split(',');
 const LIMIT = +process.env.PLAYER_LIMIT || 0; // for quick test runs
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports';
@@ -82,7 +85,7 @@ const LEAGUES = {
   mlb: {
     sport: 'baseball', league: 'mlb', slate: 'day', days: 6, label: 'year',
     gnames: { H: 'hitters', P: 'pitchers' },
-    picks: { tb: [1.5, ['H']], hrr: [1.5, ['H']] },
+    picks: { hrr: [1.5, ['H']] },
     role: (a, g) => a.ab >= 3.3,
     groups: { SP: 'P', RP: 'P', P: 'P' }, groupDefault: 'H',
     cols: ['ab', 'r', 'h', 'd2', 'd3', 'hr', 'rbi', 'bb', 'so', 'sb', 'outs', 'ha', 'ra', 'er', 'hra', 'bba', 'k', 'pc', 'bf'],
@@ -213,6 +216,38 @@ function parseEvent(ev) {
       homeML: ml(o.homeTeamOdds, 'home'), awayML: ml(o.awayTeamOdds, 'away'),
     } : null,
   };
+}
+
+// ---------- grading from a game's box score ----------
+// Same rules as the app's live grading in app.js.
+const BOX = {
+  pts: (m, lg) => (lg === 'nhl' ? m.goals + m.assists : m.points),
+  reb: m => m.rebounds, ast: m => m.assists, pra: m => m.points + m.rebounds + m.assists,
+  tpm: m => m['threePointFieldGoalsMade-threePointFieldGoalsAttempted'],
+  pyd: m => m.passingYards, ryd: m => m.rushingYards, cyd: m => m.receivingYards, rec: m => m.receptions,
+  sog: m => m.shotsTotal, hrr: m => m.hits + m.runs + m.RBIs,
+};
+function boxLine(sum, pid) {
+  let m = null, dnp = false;
+  for (const team of sum?.boxscore?.players || []) for (const st of team.statistics || []) {
+    const a = (st.athletes || []).find(x => String(x.athlete?.id) === String(pid));
+    if (!a) continue;
+    if (a.didNotPlay || !a.stats?.length) { dnp = true; continue; }
+    m ??= {};
+    (st.keys || []).forEach((key, i) => { if (!(key in m)) m[key] = parseFloat(/[-/]/.test(key) ? String(a.stats[i]).split(/[-/]/)[0] : a.stats[i]); });
+  }
+  return { m, dnp };
+}
+function gradePick(p, sum) {
+  const st = sum?.header?.competitions?.[0]?.status?.type;
+  if (!st) return null;
+  if (/POSTPONED|CANCEL|SUSPENDED|FORFEIT/.test(st.name || '')) return { status: 'void', note: st.description || 'Not played' };
+  const { m } = boxLine(sum, p.id);
+  const v = m && BOX[p.k] ? BOX[p.k](m, p.lg) : NaN;
+  const ok = Number.isFinite(v);
+  if (!st.completed) return { status: 'live', v: ok ? v : null };
+  if (!ok) return { status: 'void', note: 'Did not play' };
+  return { status: v === p.line ? 'push' : (p.side === 'over' ? v > p.line : v < p.line) ? 'hit' : 'miss', v };
 }
 
 // ---------- picks of the day ----------
@@ -452,13 +487,61 @@ for (const k of ONLY) meta.leagues[k] = await buildLeague(k);
 await mkdir(OUT, { recursive: true });
 await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
 // Best first, at most 3 from one game; extras let the app fill in as games start.
+// Best first, at most 3 from one game. Exactly the 15 shown go on the record.
 ALLPICKS.sort((a, b) => b.score - a.score || b.r10[0] - a.r10[0]);
 const perGame = {}, picks = [];
 for (const p of ALLPICKS) {
   const g = p.lg + p.gid;
   perGame[g] = (perGame[g] || 0) + 1;
-  if (perGame[g] <= 3 && picks.length < 40) picks.push(p);
+  if (perGame[g] <= 3 && picks.length < 15) picks.push(p);
 }
 await writeFile(path.join(OUT, 'picks.json'), JSON.stringify({ updated: meta.updated, picks }));
 console.log(`picks: ${ALLPICKS.length} candidates, kept ${picks.length}`);
+
+// ---------- pick history and results ----------
+// A pick goes on the record once it has been shown in the top 15 before its game, even if a later
+// update drops it, so misses can't quietly disappear. Each one is graded from the game's box score.
+let hist = { picks: [] };
+try { hist = JSON.parse(await readFile(HISTORY, 'utf8')); } catch {}
+const byKey = new Map(hist.picks.map(p => [p.key, p]));
+const record = (list, shown) => list.forEach((p, i) => {
+  const key = [p.lg, p.gid, p.id, p.k, p.side].join(':');
+  if (byKey.has(key)) return;
+  const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
+  byKey.set(key, e);
+  hist.picks.push(e);
+});
+// Builds that went live before this one, recovered by the workflow (or kept from before the record began).
+const seeds = [];
+for (const d of await readdir(SEEDS).catch(() => [])) {
+  try {
+    const m = JSON.parse(await readFile(path.join(SEEDS, d, 'data/meta.json'), 'utf8'));
+    const pk = JSON.parse(await readFile(path.join(SEEDS, d, 'data/picks.json'), 'utf8'));
+    seeds.push([m.updated, pk.picks || []]);
+  } catch {}
+}
+seeds.sort((a, b) => a[0].localeCompare(b[0]));
+for (const [u, list] of seeds) record(list.filter(p => Date.parse(p.date) > Date.parse(u)).slice(0, 15), u);
+record(picks, meta.updated);
+
+const nowT = Date.now(), due = hist.picks.filter(p => p.status === 'pending' && Date.parse(p.date) < nowT - 36e5);
+const gameKeys = [...new Set(due.map(p => p.lg + ':' + p.gid))];
+const boxes = {};
+await pool(gameKeys, 4, async g => {
+  const [lg, gid] = g.split(':'), L = LEAGUES[lg];
+  if (L) boxes[g] = await getJSON(`${SITE}/${L.sport}/${L.league}/summary?event=${gid}`).catch(() => null);
+});
+let graded = 0;
+for (const p of due) {
+  const r = gradePick(p, boxes[p.lg + ':' + p.gid]);
+  if (r && r.status !== 'live') { Object.assign(p, r, { graded: new Date(nowT).toISOString() }); graded++; }
+  else if (Date.parse(p.date) < nowT - 4 * 864e5) Object.assign(p, { status: 'void', note: 'No result found' });
+}
+hist.picks.sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank);
+await mkdir(path.dirname(HISTORY), { recursive: true });
+await writeFile(HISTORY, JSON.stringify(hist));
+const tally = list => ['hit', 'miss', 'push', 'void'].map(s => list.filter(p => p.status === s).length);
+const recent = hist.picks.filter(p => Date.parse(p.date) > nowT - 30 * 864e5 && Date.parse(p.date) < nowT);
+await writeFile(path.join(OUT, 'results.json'), JSON.stringify({ updated: meta.updated, all: tally(hist.picks), picks: recent }));
+console.log(`results: ${hist.picks.length} picks on record, ${graded} graded this run, record ${tally(hist.picks).join('-')} (hit-miss-push-void)`);
 console.log(`wrote ${OUT} (${requests} requests)`);

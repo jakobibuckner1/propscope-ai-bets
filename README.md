@@ -18,7 +18,17 @@ lines are skipped. The score (out of 100) weighs:
 Each pick needs at least 7 of the last 10 and 3 of the last 5, and no tough matchup. At most 3 picks come
 from one game. Each card lists the reasons and a "watch out" when one signal disagrees. Tapping a pick
 opens the player with that stat, side and line filled in. Picks refresh with the stats every 3 hours,
-and games that have started drop off the list.
+and games that have started move down to the results.
+
+## How the picks did
+
+Under the picks, the front page keeps score: hit or miss for every pick, the record for the last 7 days
+and all time, and by league. A pick goes on the record once it has been shown in the top 15 before its
+game, even if a later update drops it, so misses can't quietly disappear. Each one is graded from the
+game's ESPN box score; a player who didn't play is no action and doesn't count. While a game is on, the
+app shows the player's number so far and grades the pick as soon as the game ends.
+
+The record is kept in `history.json` on the `pick-history` branch, which the workflow updates on every run.
 
 ## Scores and lines
 

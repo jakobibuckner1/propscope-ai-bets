@@ -1,5 +1,6 @@
-# Rebuilds the stats from ESPN and publishes the app to GitHub Pages:
-# twice a day, on every push to main, and on demand from the Actions tab.
+# Rebuilds the stats and picks from ESPN, grades past picks, and publishes the app to GitHub Pages:
+# every 3 hours, on every push to main, and on demand from the Actions tab.
+# The pick record lives on the pick-history branch so it survives between runs.
 name: Update stats and deploy
 on:
   schedule:
@@ -8,18 +9,19 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write   # to save the pick record on the pick-history branch
+  actions: read     # to recover picks from earlier builds
   pages: write
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,10 +32,54 @@ jobs:
           path: .cache
           key: espn-cache-${{ github.run_id }}
           restore-keys: espn-cache-
+
+      - name: Load the pick record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .history/seed
+          if git fetch -q --depth=1 origin pick-history:refs/remotes/origin/pick-history; then
+            git show refs/remotes/origin/pick-history:history.json > .history/history.json
+          fi
+          # Picks from earlier builds that went live, in case a run couldn't save them
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=30" \
+            --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"' | while read -r aid rid; do
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq .conclusion)" = success ] || continue
+            d=.history/seed/$aid; mkdir -p "$d"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$d.zip" && unzip -q -o "$d.zip" -d "$d" \
+              && tar -xf "$d/artifact.tar" -C "$d" --wildcards '*data/picks.json' '*data/meta.json' 2>/dev/null || true
+          done
+          ls .history/seed
+
       - run: node scripts/build-data.mjs
+
+      - name: Save the pick record
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse -q --verify refs/remotes/origin/pick-history >/dev/null; then
+            git worktree add -q .hw refs/remotes/origin/pick-history
+          else
+            git worktree add -q --detach .hw
+            git -C .hw checkout -q --orphan pick-history
+            git -C .hw rm -rqf .
+          fi
+          cp .history/history.json .hw/history.json
+          cd .hw
+          git add history.json
+          git diff --cached --quiet || git commit -qm "Update pick record"
+          git push -q origin HEAD:refs/heads/pick-history || echo "::warning::Couldn't save the pick record this run"
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub sometimes can't find the files it just stored; one more try usually works.
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
