@@ -66,7 +66,7 @@ const LEAGUES = {
   nhl: {
     sport: 'hockey', league: 'nhl', slate: 'day', days: 6, label: 'span',
     gnames: { F: 'forwards', D: 'defensemen', G: 'goalies' },
-    picks: { sog: [1.5, ['F', 'D']], pts: [0.5, ['F', 'D']] },
+    picks: { sog: [1.5, ['F', 'D']] },
     role: (a, g) => a.toi >= (g === 'D' ? 19 : 16),
     groups: { C: 'F', LW: 'F', RW: 'F', F: 'F', D: 'D', G: 'G' },
     cols: ['g', 'a', 'pts', 'pm', 'pim', 'sog', 'ppg', 'ppa', 'shg', 'toi', 'gs', 'ga', 'sa', 'sv'],
@@ -251,15 +251,16 @@ function gradePick(p, sum) {
 }
 
 // ---------- picks of the day ----------
-// No sportsbook lines are available, so each pick is judged against the player's season average
-// rounded to the nearest .5, which is about where books open. Picks are ranked on how often the
-// player cleared that line lately, the matchup, head to head and home/road splits.
+// No sportsbook prop lines are available, so each pick uses an estimate of the book's line: the .5 mark
+// where the season splits closest to 50/50 with recent games counting more, the way books lean on
+// recent form. Since that line already reflects form, picks are ranked mostly on what it doesn't:
+// the matchup, head to head and home/road splits, with recent form against the line as a check.
 const PICK_LABEL = {
   pts: ['points', 'PTS'], reb: ['rebounds', 'REB'], ast: ['assists', 'AST'], tpm: ['threes made', '3PM'], pra: ['points + rebounds + assists', 'PRA'],
   pyd: ['passing yards', 'PASS YDS'], ryd: ['rushing yards', 'RUSH YDS'], cyd: ['receiving yards', 'REC YDS'], rec: ['receptions', 'REC'],
   sog: ['shots on goal', 'SOG'], tb: ['total bases', 'TB'], hrr: ['hits + runs + RBIs', 'H+R+RBI'],
 };
-const ALLPICKS = [];
+const ALLPICKS = [], LOGOS = {};
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(round1(v)));
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -275,6 +276,7 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
     next[g.away.abbr] ??= { o: g.home.abbr, h: 0, g };
   }
   const short = Object.fromEntries(teams.map(x => [x.abbr, x.short || x.abbr]));
+  const tlogo = Object.fromEntries(teams.map(x => [x.abbr, x.logo || '']));
   const nT = Object.keys(defense.teams).length;
   const cut = etDate(new Date(t - 21 * 864e5));
   const frac = ([h, n]) => (n ? h / n : 0);
@@ -295,12 +297,16 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
       if (okGroups && !okGroups.includes(p.g)) continue;
       const vals = base.map(r => r[k]);
       const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-      // The fair line: the .5 mark where this season splits closest to 50/50 (ties go to the one nearest the average).
+      // Estimated book line: each game back counts 8% less (newest first), and the line is the .5 mark
+      // where that weighted record splits closest to 50/50 (ties go to the one nearest the weighted average).
+      const w = vals.map((_, i) => 0.92 ** i), W = w.reduce((a, b) => a + b, 0);
+      const wavg = vals.reduce((a, v, i) => a + v * w[i], 0) / W;
+      const wOver = c => vals.reduce((a, v, i) => a + (v > c ? w[i] : 0), 0) / W;
       let line = null, gap = 2;
       for (const c of new Set(vals.flatMap(v => [Math.floor(v) + 0.5, Math.floor(v) - 0.5]))) {
         if (c < 0) continue;
-        const gp = Math.abs(vals.filter(v => v > c).length / vals.length - 0.5);
-        if (gp < gap - 1e-9 || (Math.abs(gp - gap) < 1e-9 && Math.abs(c - avg) < Math.abs(line - avg))) { line = c; gap = gp; }
+        const gp = Math.abs(wOver(c) - 0.5);
+        if (gp < gap - 1e-9 || (Math.abs(gp - gap) < 1e-9 && Math.abs(c - wavg) < Math.abs(line - wavg))) { line = c; gap = gp; }
       }
       // Skip lopsided lines (a player who clears 0.5 points 70% of the time has no fair .5 line).
       if (line == null || line < minLine || gap > 0.12) continue;
@@ -314,12 +320,18 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
         const ven = rate(base.filter(r => r.h === nx.h)), h2h = rate(all.filter(r => r.o === nx.o));
         // 0 = the toughest matchup for this side, 1 = the friendliest
         const m = def ? (side === 'over' ? def[1] - 1 : nT - def[1]) / (nT - 1) : 0.5;
-        if (frac(r10) < 0.7 || frac(r5) < 0.6 || m < 0.4) continue;
+        if (frac(r10) < 0.6 || frac(r5) < 0.6 || m < 0.5) continue;
+        // The line already prices in form, so a pick also needs a reason it might not: head to head,
+        // the home/road split, or a clearly friendly matchup.
+        const hOk = h2h[1] >= 2 && frac(h2h) >= 0.6, vOk = ven[1] >= 4 && frac(ven) >= 0.6;
+        if ([hOk, vOk, m >= 0.7, frac(r10) >= 0.7].filter(Boolean).length < 2) continue;
+        // ...and nothing clearly pointing the other way.
+        if ((ven[1] >= 6 && frac(ven) < 0.45) || (h2h[1] >= 3 && frac(h2h) < 0.34)) continue;
         // A line that splits 55/45 starts the 55 side ahead, so take that head start off recent form.
-        const lift = frac(rs) - 0.5;
+        const lift = (side === 'over' ? wOver(line) : 1 - wOver(line)) - 0.5;
         const z = Math.max(-1, Math.min(1, (side === 'over' ? avg10 - line : line - avg10) / sd));
-        const score = 0.33 * (frac(r10) - lift) + 0.2 * (frac(r5) - lift) + 0.2 * m
-          + 0.11 * (h2h[1] >= 2 ? frac(h2h) : 0.5) + 0.11 * (ven[1] >= 4 ? frac(ven) : 0.5) + 0.05 * z;
+        const score = 0.22 * (frac(r10) - lift) + 0.13 * (frac(r5) - lift) + 0.27 * m
+          + 0.17 * (h2h[1] >= 2 ? frac(h2h) : 0.5) + 0.16 * (ven[1] >= 4 ? frac(ven) : 0.5) + 0.05 * z;
         if (!best || score > best.score) best = { k, side, line, r5, r10, rs, ven, h2h, def, m, avg10, score };
       }
     }
@@ -340,7 +352,7 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
     else if (ven[1] >= 4 && frac(ven) < 0.5) risk = `Just ${ven[0]} of ${ven[1]} ${side} in ${where} games.`;
     else if (def && m < 0.5) risk = `Middle-of-the-pack matchup: the ${opp} rank ${ordinal(rankFrom)} in ${lab} ${side === 'over' ? 'allowed' : 'held'} to ${L.gnames[p.g]}.`;
     out.push({
-      lg: key, id: p.id, n: p.n, t: p.t, p: p.p, o: nx.o, h: nx.h, date: nx.g.date, gid: nx.g.id,
+      lg: key, id: p.id, n: p.n, t: p.t, tl: tlogo[p.t], est: 1, p: p.p, o: nx.o, h: nx.h, date: nx.g.date, gid: nx.g.id,
       k, lab: PICK_LABEL[k][1], side, line, score: Math.round(best.score * 100),
       r5, r10, rs: thisSeason ? rs : null, h2h: h2h[1] ? h2h : null, why, risk,
     });
@@ -370,9 +382,10 @@ async function buildLeague(key) {
   const tj = await getJSON(`${base}/teams?limit=50`);
   const teams = (tj?.sports?.[0]?.leagues?.[0]?.teams || []).map(({ team: t }) => ({
     id: t.id, abbr: t.abbreviation, name: t.displayName, short: t.shortDisplayName, nick: t.name,
-    color: t.color ? '#' + t.color : '', alt: t.alternateColor ? '#' + t.alternateColor : '',
+    color: t.color ? '#' + t.color : '', alt: t.alternateColor ? '#' + t.alternateColor : '', logo: t.logos?.[0]?.href || '',
   })).sort((a, b) => a.abbr.localeCompare(b.abbr));
   if (!teams.length) throw new Error(`${key}: no teams returned`);
+  LOGOS[key] = Object.fromEntries(teams.map(t => [t.abbr, t.logo]));
 
   const rosters = await pool(teams, 6, async t => {
     const j = await getJSON(`${base}/teams/${t.id}/roster`);
@@ -486,14 +499,13 @@ const meta = { updated: new Date().toISOString(), source: 'ESPN', leagues: {} };
 for (const k of ONLY) meta.leagues[k] = await buildLeague(k);
 await mkdir(OUT, { recursive: true });
 await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta, null, 1));
-// Best first, at most 3 from one game; extras let the app fill in as games start.
-// Best first, at most 3 from one game. Exactly the 15 shown go on the record.
+// Best first, at most 2 from one game. Exactly the 15 shown go on the record.
 ALLPICKS.sort((a, b) => b.score - a.score || b.r10[0] - a.r10[0]);
 const perGame = {}, picks = [];
 for (const p of ALLPICKS) {
   const g = p.lg + p.gid;
   perGame[g] = (perGame[g] || 0) + 1;
-  if (perGame[g] <= 3 && picks.length < 15) picks.push(p);
+  if (perGame[g] <= 2 && picks.length < 15) picks.push(p);
 }
 await writeFile(path.join(OUT, 'picks.json'), JSON.stringify({ updated: meta.updated, picks }));
 console.log(`picks: ${ALLPICKS.length} candidates, kept ${picks.length}`);
@@ -503,11 +515,16 @@ console.log(`picks: ${ALLPICKS.length} candidates, kept ${picks.length}`);
 // update drops it, so misses can't quietly disappear. Each one is graded from the game's box score.
 let hist = { picks: [] };
 try { hist = JSON.parse(await readFile(HISTORY, 'utf8')); } catch {}
+// Dec 29, 2026: picks switched to estimated book lines with more weight on the matchup. The old-style
+// picks for games that hadn't started yet were replaced before any of them tipped off, so they don't count.
+const REDO_AT = Date.parse('2026-12-29T20:30:00Z');
+const replaced = p => !p.est && Date.parse(p.date) > REDO_AT;
+hist.picks = hist.picks.filter(p => !replaced(p));
 const byKey = new Map(hist.picks.map(p => [p.key, p]));
 const record = (list, shown) => list.forEach((p, i) => {
   const key = [p.lg, p.gid, p.id, p.k, p.side].join(':');
-  if (byKey.has(key)) return;
-  const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
+  if (byKey.has(key) || replaced(p)) return;
+  const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, tl: p.tl || '', est: p.est || 0, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
   byKey.set(key, e);
   hist.picks.push(e);
 });
@@ -541,7 +558,8 @@ hist.picks.sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank);
 await mkdir(path.dirname(HISTORY), { recursive: true });
 await writeFile(HISTORY, JSON.stringify(hist));
 const tally = list => ['hit', 'miss', 'push', 'void'].map(s => list.filter(p => p.status === s).length);
-const recent = hist.picks.filter(p => Date.parse(p.date) > nowT - 30 * 864e5 && Date.parse(p.date) < nowT);
+const recent = hist.picks.filter(p => Date.parse(p.date) > nowT - 30 * 864e5 && Date.parse(p.date) < nowT)
+  .map(p => ({ ...p, tl: p.tl || LOGOS[p.lg]?.[p.t] || '' }));
 await writeFile(path.join(OUT, 'results.json'), JSON.stringify({ updated: meta.updated, all: tally(hist.picks), picks: recent }));
 console.log(`results: ${hist.picks.length} picks on record, ${graded} graded this run, record ${tally(hist.picks).join('-')} (hit-miss-push-void)`);
 console.log(`wrote ${OUT} (${requests} requests)`);

@@ -480,8 +480,8 @@ function renderPicks(d) {
     const day = dayName(localDay(new Date(p.date)));
     return `<a class="pick" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
       <div class="pk-top">
-        <span class="pk-rank">${i + 1}</span>
-        <span class="who"><b>${esc(p.n)}</b><small>${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(day === 'Today' ? '' : day + ' ')}${esc(clock(p.date))} · ${esc(p.lg.toUpperCase())}</small></span>
+        <span class="pk-face">${face(p.lg, p, true)}<span class="pk-rank">${i + 1}</span></span>
+        <span class="who"><b>${esc(p.n)}</b><small class="tm">${logo(p.lg, { abbr: p.t, logo: p.tl })}${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)}</small><small>${esc(day === 'Today' ? '' : day + ' ')}${esc(clock(p.date))} · ${esc(p.lg.toUpperCase())}</small></span>
         <span class="pk-bet ${esc(p.side)}"><small>${esc(p.side)}</small><b>${esc(p.line)}</b><small>${esc(p.lab)}</small></span>
       </div>
       <div class="pk-rates">${rate('L5', p.r5)}${rate('L10', p.r10)}${p.rs ? `<span><small>Season</small><b>${pct(p.rs[0], p.rs[1])}%</b></span>` : ''}${rate('H2H', p.h2h)}<span class="pk-score"><small>Score</small><b>${esc(p.score)}</b></span></div>
@@ -491,7 +491,7 @@ function renderPicks(d) {
   };
   const shown = S.picksAll ? list : list.slice(0, 5);
   box.innerHTML = `<div class="sh"><h2>Top ${all.length} picks of the day</h2>${list.length < all.length ? `<span>${list.length} still to play</span>` : ''}</div>
-    <p class="note pk-how">PropScope's best over/under spots for upcoming games. The score (out of 100) weighs the last 10 and last 5 games, the matchup, head to head and home/road splits. Each line sits where the player's season splits 50/50, about where books open; tap a pick to try your book's line.${when ? ` Updated ${esc(when)}.` : ''}</p>
+    <p class="note pk-how">PropScope's best over/under spots for upcoming games. Fliff and other books don't publish their prop lines, so each line is an estimate of where books set it, built from the player's results with recent games counting most. If Fliff's line is different, tap the pick and set Fliff's number: the hit rates update. The score (out of 100) weighs the matchup, head to head, home/road splits and recent form.${when ? ` Updated ${esc(when)}.` : ''}</p>
     <div class="picks">${shown.map(card).join('')}</div>
     ${list.length > 5 ? `<button class="chip pk-more" data-act="picks-all">${S.picksAll ? 'Show top 5' : `Show all ${list.length}`}</button>` : ''}
     <p class="note">Picks come from past results only, with no inside information. No pick is a sure thing.</p>`;
@@ -585,8 +585,8 @@ function paintRecord() {
     const right = st === 'live' ? `<b>${p.v ?? '–'}</b><small>so far</small>` : st === 'wait' ? '<small>Waiting</small>'
       : st === 'void' ? `<small>${esc(p.note || 'No action')}</small>` : `<b>${esc(r1(p.v))}</b><small>${st === 'hit' ? 'Hit' : st === 'miss' ? 'Miss' : 'Push'}</small>`;
     return `<a class="rrow ${st}" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
-      <span class="ri" aria-label="${esc(st)}">${icon}</span>
-      <span class="who"><b>${esc(p.n)}</b><small>${esc(p.side.toUpperCase())} ${esc(p.line)} ${esc(p.lab)} · ${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(p.lg.toUpperCase())}</small></span>
+      <span class="rface">${face(p.lg, p)}<span class="ri" aria-label="${esc(st)}">${icon}</span></span>
+      <span class="who"><b>${esc(p.n)}</b><small>${esc(p.side.toUpperCase())} ${esc(p.line)} ${esc(p.lab)}</small><small class="tm">${logo(p.lg, { abbr: p.t, logo: p.tl })}${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(p.lg.toUpperCase())}</small></span>
       <span class="rv">${right}</span></a>`;
   };
   const days = [...new Set(list.map(p => localDay(new Date(p.date))))];

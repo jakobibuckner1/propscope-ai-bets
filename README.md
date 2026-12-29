@@ -6,25 +6,33 @@ NFL, NBA, NHL, MLB and WNBA. Pick a player and a stat, type a line, and see how 
 ## Top 15 picks of the day
 
 The front page ranks the best over/under spots for the next day's games (NFL, NBA, NHL, and MLB and
-WNBA in season). ESPN publishes no sportsbook prop lines, so each pick uses a fair line: the .5 mark
-where the player's season splits closest to 50/50. Only regular-rotation players count, and lopsided
-lines are skipped. The score (out of 100) weighs:
+WNBA in season), each with the player's photo and team logo. Fliff and other books don't publish their
+player-prop lines, and ESPN only carries game lines, so each pick uses an estimate of the book's line:
+the .5 mark where the player's results split closest to 50/50, with each game back counting 8% less, the
+way books lean on recent form. If your book's line is different, tap the pick and change the line on the
+player page; the hit rates update. Only regular-rotation players count, lopsided lines are skipped, and
+NHL 0.5-point props are left out because books price them with heavy juice.
 
-- the last 10 games (33%) and last 5 games (20%) against that line, minus any head start the line gives one side,
-- the matchup: what the opponent allows to the player's position, ranked (20%),
-- head to head over the last two seasons (11%) and home/road splits (11%),
+Because the line already reflects recent form, the score (out of 100) leans on what it doesn't:
+
+- the matchup: what the opponent allows to the player's position, ranked (27%),
+- head to head over the last two seasons (17%) and home/road splits (16%),
+- the last 10 games (22%) and last 5 games (13%) against the line, minus any head start the line gives one side,
 - how far the recent average sits past the line (5%).
 
-Each pick needs at least 7 of the last 10 and 3 of the last 5, and no tough matchup. At most 3 picks come
-from one game. Each card lists the reasons and a "watch out" when one signal disagrees. Tapping a pick
-opens the player with that stat, side and line filled in. Picks refresh with the stats every 3 hours,
-and games that have started move down to the results.
+Each pick needs at least 6 of the last 10 and 3 of the last 5, and at least two of: a good head to head,
+a good home/road split, a friendly matchup, or 7 of the last 10. Picks with a clear warning sign (a bad
+home/road split or head to head) are skipped. At most 2 picks come from one game. Each card lists the
+reasons and a "watch out" when one signal disagrees. Tapping a pick opens the player with that stat,
+side and line filled in. Picks refresh with the stats every 3 hours, and games that have started move
+down to the results.
 
 ## How the picks did
 
 Under the picks, the front page keeps score: hit or miss for every pick, the record for the last 7 days
 and all time, and by league. A pick goes on the record once it has been shown in the top 15 before its
-game, even if a later update drops it, so misses can't quietly disappear. Each one is graded from the
+game, even if a later update drops it, so misses can't quietly disappear. (On Dec 29, 2026 the method changed to the one above; the 15
+old-style picks for that night were replaced before any of their games started, so they don't count.) Each one is graded from the
 game's ESPN box score; a player who didn't play is no action and doesn't count. While a game is on, the
 app shows the player's number so far and grades the pick as soon as the game ends.
 

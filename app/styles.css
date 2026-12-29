@@ -234,7 +234,11 @@ footer p{margin:0 0 6px}
 .picks{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .pick{display:block;background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgb(0 0 0/.06)}
 .pk-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
-.pk-rank{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:700 16px/1 var(--cond)}
+.pk-face{position:relative;flex:none}
+.pk-rank{position:absolute;left:-4px;top:-4px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:700 14px/1 var(--cond);box-shadow:0 0 0 2px var(--card)}
+.who small.tm{display:flex;align-items:center;gap:5px;font-weight:600;color:var(--ink)}
+.who .tm .logo,.who .tm .logo img{width:18px;height:18px}
+.who .tm .logo span{font-size:8px}
 .pk-top .who{display:flex;flex-direction:column;line-height:1.2}
 .pk-top .who b{font-weight:700;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-bet{display:flex;flex-direction:column;align-items:center;min-width:72px;padding:6px 8px;border-radius:10px;line-height:1}
@@ -260,14 +264,16 @@ footer p{margin:0 0 6px}
 .rec b{font:700 22px/1.2 var(--cond)}
 #record .day small{font:600 14px/1 Barlow,sans-serif;margin-left:2px}
 .rlist{background:var(--card);border-radius:14px;padding:2px 12px}
-.rrow{display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:10px;min-height:54px;padding:6px 0}
+.rrow{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:10px;min-height:60px;padding:7px 0}
+.rface{position:relative;width:40px}
+.rface .ri{position:absolute;right:-6px;bottom:-4px;width:20px;height:20px;font-size:11px;box-shadow:0 0 0 2px var(--card)}
 .rrow+.rrow{border-top:1px solid var(--rule)}
 .rrow .who{display:flex;flex-direction:column;line-height:1.25}
 .rrow .who b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rrow .who small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ri{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--chip);color:var(--mute)}
-.rrow.hit .ri{background:var(--hit-bg);color:var(--hit)}
-.rrow.miss .ri{background:var(--miss-bg);color:var(--miss)}
+.rrow.hit .ri{background:var(--hit);color:var(--card)}
+.rrow.miss .ri{background:var(--miss);color:var(--card)}
 .rrow.live .ri{color:var(--miss);animation:pulse 1.6s ease-in-out infinite}
 .rv{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;text-align:right}
 .rv b{font:700 22px/1 var(--cond)}
