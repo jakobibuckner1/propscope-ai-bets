@@ -260,7 +260,7 @@ const PICK_LABEL = {
   pyd: ['passing yards', 'PASS YDS'], ryd: ['rushing yards', 'RUSH YDS'], cyd: ['receiving yards', 'REC YDS'], rec: ['receptions', 'REC'],
   sog: ['shots on goal', 'SOG'], tb: ['total bases', 'TB'], hrr: ['hits + runs + RBIs', 'H+R+RBI'],
 };
-const ALLPICKS = [], LOGOS = {};
+const ALLPICKS = [], LOGOS = {}, BREAKDOWN = {};
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(round1(v)));
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -272,12 +272,13 @@ const cap = w => w[0].toUpperCase() + w.slice(1);
 const OUT_RE = /\b(is out|are out|will not play|won't play|ruled out|will miss|not available|unavailable|doubtful|will sit|sidelined|suspended|not expected to play)\b/i;
 const PLAY_RE = /\b(probable|will play|expected to play|available|cleared|good to go|will return to action|is active|in the lineup|will start|off the bench|will suit up)\b/i;
 const PERSONAL_RE = /\b(personal reasons?|personal matter|bereavement|family (matter|reasons?|emergency)|birth of|paternity|illness|sick)\b/i;
+const TEAM_NEWS_RE = /\b(coach|coaching|fired|interim|owner|ownership|general manager|GM|front office|president|trade[ds]?|acquire[ds]?|waive[ds]?|sign(s|ed|ing)?|extension|suspen\w*|injur\w*|out for|surgery|streak)\b/i;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const etWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long' });
 const lastName = n => n.split(' ').filter(w => !/^(jr|sr|ii|iii|iv|v)\.?$/i.test(w)).pop() || n;
 
 async function loadContext(base, games, teams, now) {
-  const t = now.getTime(), ctx = { inj: new Map(), news: new Map() };
+  const t = now.getTime(), ctx = { inj: new Map(), news: new Map(), team: {} };
   const ij = await getJSON(`${base}/injuries`).catch(() => null);
   for (const tm of ij?.injuries || []) for (const i of tm.injuries || []) {
     const id = (i.athlete?.links || []).map(l => l.href?.match(/\/id\/(\d+)/)?.[1]).find(Boolean);
@@ -287,6 +288,10 @@ async function loadContext(base, games, teams, now) {
   const playing = new Set(soon.flatMap(g => [g.home.abbr, g.away.abbr]));
   await pool(teams.filter(x => playing.has(x.abbr)), 4, async tm => {
     const j = await getJSON(`${base}/news?team=${tm.id}&limit=20`).catch(() => null);
+    // Team headlines for the breakdown: coaching, front office and roster moves first, then the latest.
+    const tn = (j?.articles || []).filter(a => a.headline && a.type !== 'Media' && Date.parse(a.published) > t - 5 * 864e5)
+      .map(a => ({ h: a.headline, d: a.published, top: TEAM_NEWS_RE.test(a.headline + ' ' + (a.description || '')) }));
+    ctx.team[tm.abbr] = [...tn.filter(a => a.top), ...tn.filter(a => !a.top)];
     for (const a of j?.articles || []) {
       if (!a.headline || a.type === 'Media' || Date.parse(a.published) < t - 4 * 864e5) continue;
       for (const c of a.categories || []) {
@@ -298,6 +303,10 @@ async function loadContext(base, games, teams, now) {
     }
   });
   for (const l of ctx.news.values()) l.sort((a, b) => b.d.localeCompare(a.d));
+  // League-wide stories (power rankings, trade grades) get tagged to every team; keep team stories.
+  const count = {};
+  for (const l of Object.values(ctx.team)) for (const a of l) count[a.h] = (count[a.h] || 0) + 1;
+  for (const [k, l] of Object.entries(ctx.team)) ctx.team[k] = l.filter(a => count[a.h] < 3).slice(0, 4).map(({ h, d }) => ({ h, d }));
   return ctx;
 }
 
@@ -445,6 +454,30 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now, 
     return { adj, plus, minus, news };
   }
 
+  // A full breakdown of each game: records, recent results, rest, who's out, the line and team news.
+  const breakdown = g => {
+    const side = (tm, ha) => {
+      const roster = players.filter(x => x.t === tm.abbr), ids = new Set(roster.map(x => x.id));
+      const last5 = (teamSorted[tm.abbr] || []).slice(-5).reverse().map(d => {
+        const rows = roster.flatMap(x => objs.get(x.id).filter(r => r.d === d));
+        const byE = {};
+        for (const r of rows) byE[r.e] = (byE[r.e] || 0) + 1;
+        const e = Object.entries(byE).sort((a, b) => b[1] - a[1])[0]?.[0], r = rows.find(x => x.e === e);
+        return r ? { d, o: r.o, h: r.h, w: r.w, sc: r.sc } : null;
+      }).filter(Boolean);
+      let streak = '';
+      if (last5.length) { const w0 = last5[0].w; let n = 0; while (n < last5.length && last5[n].w === w0) n++; streak = `${w0}${n}`; }
+      const lastD = (teamSorted[tm.abbr] || []).slice(-1)[0], gd = etDate(g.date);
+      const rest = lastD ? Math.round((Date.parse(gd) - Date.parse(lastD)) / 864e5) - 1 : null;
+      const out = [...ctx.inj.entries()].filter(([id]) => ids.has(id)).map(([id, i]) => ({ id, i, a: avail.get(id), p: roster.find(x => x.id === id) }))
+        .filter(x => x.a === 'out' || x.a === 'q')
+        .map(x => ({ n: x.p.n, pos: x.p.p, st: x.a === 'q' ? 'Questionable' : 'Out', ty: x.i.ty, key: !!keyOut[tm.abbr]?.some(o => o.q.id === x.id) }))
+        .sort((a, b) => b.key - a.key || (a.st === 'Out') - (b.st === 'Out'));
+      return { abbr: tm.abbr, name: short[tm.abbr] || tm.abbr, logo: tlogo[tm.abbr] || '', rec: tm.rec || '', ha, last5, streak, rest, out: out.slice(0, 8), more: Math.max(0, out.length - 8), news: ctx.team[tm.abbr] || [] };
+    };
+    return { line: g.odds?.line || '', total: g.odds?.total ?? null, book: g.odds?.provider || '', teams: [side(g.away, 'away'), side(g.home, 'home')] };
+  };
+
   const out = [];
   for (const p of players) {
     const nx = next[p.t];
@@ -526,7 +559,10 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now, 
       lg: key, id: p.id, n: p.n, t: p.t, tl: tlogo[p.t], est: 1, p: p.p, o: nx.o, h: nx.h, date: nx.g.date, gid: nx.g.id,
       k, lab: PICK_LABEL[k][1], side, line, score: Math.round(best.score * 100),
       r5, r10, rs: thisSeason ? rs : null, h2h: h2h[1] ? h2h : null, why, risk, news,
+      // Best bet: every signal agrees and nothing in the news cuts against it.
+      cand: !risk && frac(r10) >= 0.7 && frac(r5) >= 0.8 && m >= 0.6 && (!h2h[1] || frac(h2h) >= 0.6) && (ven[1] < 4 || frac(ven) >= 0.6) && best.cx.adj >= 0 && avail.get(p.id) !== 'q',
     });
+    BREAKDOWN[key + ':' + nx.g.id] ??= breakdown(nx.g);
   }
   return out;
 }
@@ -684,7 +720,11 @@ for (const p of ALLPICKS) {
   perGame[g] = (perGame[g] || 0) + 1;
   if (perGame[g] <= 2 && picks.length < 15) picks.push(p);
 }
-await writeFile(path.join(OUT, 'picks.json'), JSON.stringify({ updated: meta.updated, picks }));
+// Up to 3 best bets among the 15, best score first.
+picks.filter(p => p.cand).slice(0, 3).forEach(p => (p.best = 1));
+for (const p of ALLPICKS) delete p.cand;
+const games = Object.fromEntries([...new Set(picks.map(p => p.lg + ':' + p.gid))].map(k => [k, BREAKDOWN[k]]));
+await writeFile(path.join(OUT, 'picks.json'), JSON.stringify({ updated: meta.updated, picks, games }));
 console.log(`picks: ${ALLPICKS.length} candidates, kept ${picks.length}`);
 
 // ---------- pick history and results ----------
@@ -701,7 +741,7 @@ const byKey = new Map(hist.picks.map(p => [p.key, p]));
 const record = (list, shown) => list.forEach((p, i) => {
   const key = [p.lg, p.gid, p.id, p.k, p.side].join(':');
   if (byKey.has(key) || replaced(p)) return;
-  const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, tl: p.tl || '', est: p.est || 0, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
+  const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, tl: p.tl || '', est: p.est || 0, best: p.best || 0, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
   byKey.set(key, e);
   hist.picks.push(e);
 });

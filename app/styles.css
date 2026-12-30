@@ -232,7 +232,29 @@ footer p{margin:0 0 6px}
 /* picks of the day */
 .pk-how{margin:-4px 0 12px}
 .picks{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
-.pick{display:block;background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgb(0 0 0/.06)}
+.pick{display:block;background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgb(0 0 0/.06);position:relative}
+.pick.best{box-shadow:0 0 0 2px var(--hit),0 1px 2px rgb(0 0 0/.06)}
+.pk-link{display:block}
+.pk-badge{display:inline-block;margin:0 0 8px;padding:4px 8px;border-radius:6px;background:var(--hit);color:var(--card);font:700 12px/1 var(--cond);letter-spacing:.6px;text-transform:uppercase}
+.pk-bestnote b{color:var(--hit)}
+.pk-full{margin-top:10px;border-top:1px solid var(--rule);padding-top:8px}
+.pk-full summary{cursor:pointer;font:700 14px/1.2 var(--cond);letter-spacing:.4px;text-transform:uppercase;color:var(--accent,var(--ink));padding:4px 0;list-style-position:inside}
+.bd-line{margin:6px 0;font-size:14px}
+.bd-team{margin-top:10px;padding:10px;border-radius:10px;background:var(--chip);font-size:13px;line-height:1.4}
+.bd-team p{margin:5px 0 0}
+.bd-team p>small,.bd-line small{display:inline-block;min-width:0;margin-right:6px;font:700 11px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase;color:var(--mute)}
+.bd-head{display:flex;align-items:center;gap:8px}
+.bd-head b{font-size:16px}
+.bd-head small{color:var(--mute)}
+.bd-head .logo,.bd-head .logo img{width:24px;height:24px}
+.bd-g{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;font:700 12px/1 var(--cond);background:var(--card);margin-right:2px}
+.bd-g.w{background:var(--hit);color:var(--card)}
+.bd-g.l{background:var(--miss);color:var(--card)}
+.bd-sc{display:block;margin-top:3px;color:var(--mute);font-size:12px}
+.bd-out em{font-style:normal;color:var(--mute)}
+.bd-out.key{font-weight:700}
+.bd-news{margin:6px 0 0;padding-left:16px}
+.bd-news small{color:var(--mute);white-space:nowrap}
 .pk-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
 .pk-face{position:relative;flex:none}
 .pk-rank{position:absolute;left:-4px;top:-4px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font:700 14px/1 var(--cond);box-shadow:0 0 0 2px var(--card)}
@@ -269,6 +291,11 @@ footer p{margin:0 0 6px}
 .rec div{display:flex;flex-direction:column;line-height:1.15}
 .rec small{font:700 11px/1.2 var(--cond);letter-spacing:.5px;text-transform:uppercase}
 .rec b{font:700 22px/1.2 var(--cond)}
+.bands{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:8px 2px 0;font-size:14px}
+.bands small{font:700 11px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase;color:var(--mute)}
+.bands b{font:700 16px/1 var(--cond)}
+.rsc{font-weight:700;color:var(--ink)}
+.rsc.best{color:var(--hit)}
 #record .day small{font:600 14px/1 Barlow,sans-serif;margin-left:2px}
 .rlist{background:var(--card);border-radius:14px;padding:2px 12px}
 .rrow{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:10px;min-height:60px;padding:7px 0}

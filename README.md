@@ -35,6 +35,15 @@ Then the score is adjusted for the latest news, pulled from ESPN on every run:
 - **Back from a layoff.** Overs lose points when a player has missed the team's last 3 or more games.
 - **Team news.** Recent ESPN stories that tag the player show on the card.
 
+Up to 3 picks a day are marked **Best bet**: every signal agrees (7 of the last 10, 4 of the last 5, a
+friendly matchup, no bad head to head or home/road split), the news doesn't cut against it, and there's no
+"watch out". Some days none qualify. The results keep a separate record for best bets and a record by score,
+so you can see whether higher-scored picks really hit more often.
+
+Each pick also has a **full breakdown** of its game: the line and total, both teams' records, last 5
+results and streak, rest, who's out or questionable, and recent team headlines (coaching, front office and
+roster news first).
+
 Each pick needs at least 6 of the last 10 and 3 of the last 5, and at least two of: a good head to head,
 a good home/road split, a friendly matchup, or 7 of the last 10. Picks with a clear warning sign (a bad
 home/road split or head to head) are skipped. At most 2 picks come from one game. Each card lists the
@@ -44,7 +53,7 @@ down to the results.
 
 ## How the picks did
 
-Under the picks, the front page keeps score: hit or miss for every pick, the record for the last 7 days
+Under the picks, the front page keeps score: hit or miss for every pick with the score it was given, the record for the last 7 days
 and all time, and by league. A pick goes on the record once it has been shown in the top 15 before its
 game, even if a later update drops it, so misses can't quietly disappear. (On Dec 29, 2026 the method changed to the one above; the 15
 old-style picks for that night were replaced before any of their games started, so they don't count.) Each one is graded from the

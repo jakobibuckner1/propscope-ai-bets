@@ -479,7 +479,8 @@ function renderPicks(d) {
   const rate = (lab, r) => (r ? `<span><small>${lab}</small><b class="${tone(pct(r[0], r[1]))}">${r[0]}/${r[1]}</b></span>` : '');
   const card = (p, i) => {
     const day = dayName(localDay(new Date(p.date)));
-    return `<a class="pick" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
+    return `<article class="pick${p.best ? ' best' : ''}"><a class="pk-link" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
+      ${p.best ? '<span class="pk-badge">Best bet</span>' : ''}
       <div class="pk-top">
         <span class="pk-face">${face(p.lg, p, true)}<span class="pk-rank">${i + 1}</span></span>
         <span class="who"><b>${esc(p.n)}</b><small class="tm">${logo(p.lg, { abbr: p.t, logo: p.tl })}${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)}</small><small>${esc(day === 'Today' ? '' : day + ' ')}${esc(clock(p.date))} · ${esc(p.lg.toUpperCase())}</small></span>
@@ -489,14 +490,34 @@ function renderPicks(d) {
       <ul class="pk-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
       ${p.risk ? `<p class="pk-risk"><b>Watch out:</b> ${esc(p.risk)}</p>` : ''}
       ${p.news?.length ? `<div class="pk-news">${p.news.map(x => `<p><b>${esc(x.k)}</b> ${esc(x.h)}${x.d ? ` <small>${esc(since(x.d))}</small>` : ''}</p>`).join('')}</div>` : ''}
-    </a>`;
+    </a>${fullBreakdown(p, d.games?.[p.lg + ':' + p.gid])}</article>`;
   };
-  const shown = S.picksAll ? list : list.slice(0, 5);
+  const bestN = list.filter(p => p.best).length;
+  const shown = S.picksAll ? list : list.slice(0, Math.max(5, list.findLastIndex(p => p.best) + 1));
   box.innerHTML = `<div class="sh"><h2>Top ${all.length} picks of the day</h2>${list.length < all.length ? `<span>${list.length} still to play</span>` : ''}</div>
     <p class="note pk-how">PropScope's best over/under spots for upcoming games. The score (out of 100) weighs the matchup, head to head, home/road splits and recent form, then adjusts for the latest injury report, teammates who are out, Vegas game lines and rest. Fliff and other books don't publish their prop lines, so each line is an estimate of where books set it, with recent games counting most. If Fliff's line is different, tap the pick and set Fliff's number: the hit rates update.${when ? ` Updated ${esc(when)}.` : ''}</p>
+    ${bestN ? `<p class="note pk-bestnote"><b>Best bet</b> marks the ${bestN === 1 ? 'pick' : `${bestN} picks`} where every signal agrees and nothing in the news cuts against it. Even those aren't sure things: books set lines so each side wins about half the time, and the best bettors hit around 55 to 60%.</p>` : ''}
     <div class="picks">${shown.map(card).join('')}</div>
     ${list.length > 5 ? `<button class="chip pk-more" data-act="picks-all">${S.picksAll ? 'Show top 5' : `Show all ${list.length}`}</button>` : ''}
     <p class="note">Picks come from past results only, with no inside information. No pick is a sure thing.</p>`;
+}
+
+// The full breakdown of a pick's game, opened from the card.
+function fullBreakdown(p, g) {
+  if (!g) return '';
+  const res = r => `<span class="bd-g ${r.w === 'W' ? 'w' : r.w === 'L' ? 'l' : ''}" title="${esc(r.d)}">${esc(r.w || '–')}</span>`;
+  const team = t => `<div class="bd-team">
+      <div class="bd-head">${logo(p.lg, { abbr: t.abbr, logo: t.logo })}<b>${esc(t.name)}</b><small>${esc(t.rec)}${t.streak ? ` · ${t.streak[0] === 'W' ? 'won' : 'lost'} ${esc(t.streak.slice(1))} straight` : ''}</small></div>
+      ${t.last5.length ? `<p><small>Last ${t.last5.length}</small> ${t.last5.map(res).join('')} <span class="bd-sc">${t.last5.slice(0, 3).map(r => `${r.w} ${r.h ? 'vs' : '@'} ${r.o} ${r.sc}`).map(esc).join(' · ')}</span></p>` : ''}
+      ${t.rest != null ? `<p><small>Rest</small> ${t.rest <= 0 ? 'Played yesterday (back-to-back)' : `${t.rest} day${t.rest === 1 ? '' : 's'} off`}</p>` : ''}
+      <p><small>Out or questionable</small> ${t.out.length ? t.out.map(o => `<span class="bd-out${o.key ? ' key' : ''}">${esc(o.n)}${o.pos ? ` (${esc(o.pos)})` : ''} <em>${esc(o.st)}${o.ty ? ', ' + esc(o.ty) : ''}</em></span>`).join(', ') + (t.more ? `, and ${t.more} more` : '') : 'Nobody listed'}</p>
+      ${t.news.length ? `<ul class="bd-news">${t.news.map(n => `<li>${esc(n.h)} <small>${esc(since(n.d))}</small></li>`).join('')}</ul>` : ''}
+    </div>`;
+  return `<details class="pk-full"><summary>Full breakdown: ${esc(g.teams[0].abbr)} @ ${esc(g.teams[1].abbr)}</summary>
+    ${g.line || g.total ? `<p class="bd-line"><small>${esc(g.book || 'Line')}</small> ${esc(g.line || '')}${g.total ? ` · O/U ${esc(g.total)}` : ''}</p>` : ''}
+    ${g.teams.map(team).join('')}
+    <p class="note">Bold names are regulars whose absence is new, so it isn't in recent stats yet. Injury notes and headlines come from ESPN.</p>
+  </details>`;
 }
 
 // ---------- how the picks did ----------
@@ -581,6 +602,10 @@ function paintRecord() {
   const voids = R2.all[3] + fresh.filter(p => p.status === 'void').length;
   const wk = tally(list.filter(p => Date.parse(p.date) > now - 7 * 864e5));
   const byLg = RESEARCH.map(lg => [lg, tally(list.filter(p => p.lg === lg))]).filter(([, t]) => t.h + t.m);
+  // Do higher-scored picks hit more often?
+  const bestT = tally(list.filter(p => p.best));
+  const bands = [['70+', p => p.score >= 70], ['60–69', p => p.score >= 60 && p.score < 70], ['Under 60', p => p.score < 60]]
+    .map(([lab, f]) => [lab, tally(list.filter(p => p.score != null && f(p)))]).filter(([, t]) => t.h + t.m);
   const row = p => {
     const st = p.live ? 'live' : p.status === 'pending' ? 'wait' : p.status;
     const icon = { hit: '✓', miss: '✗', push: '=', void: '–', live: '●', wait: '…' }[st];
@@ -588,7 +613,7 @@ function paintRecord() {
       : st === 'void' ? `<small>${esc(p.note || 'No action')}</small>` : `<b>${esc(r1(p.v))}</b><small>${st === 'hit' ? 'Hit' : st === 'miss' ? 'Miss' : 'Push'}</small>`;
     return `<a class="rrow ${st}" href="#${esc(p.lg)}-${esc(p.id)}" data-pick="${esc(p.k)}|${esc(p.side)}|${esc(p.line)}">
       <span class="rface">${face(p.lg, p)}<span class="ri" aria-label="${esc(st)}">${icon}</span></span>
-      <span class="who"><b>${esc(p.n)}</b><small>${esc(p.side.toUpperCase())} ${esc(p.line)} ${esc(p.lab)}</small><small class="tm">${logo(p.lg, { abbr: p.t, logo: p.tl })}${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(p.lg.toUpperCase())}</small></span>
+      <span class="who"><b>${esc(p.n)}</b><small>${esc(p.side.toUpperCase())} ${esc(p.line)} ${esc(p.lab)}${p.score != null ? ` · <span class="rsc">Score ${esc(p.score)}</span>` : ''}${p.best ? ' · <span class="rsc best">Best bet</span>' : ''}</small><small class="tm">${logo(p.lg, { abbr: p.t, logo: p.tl })}${esc(p.t)} ${p.h ? 'vs' : '@'} ${esc(p.o)} · ${esc(p.lg.toUpperCase())}</small></span>
       <span class="rv">${right}</span></a>`;
   };
   const days = [...new Set(list.map(p => localDay(new Date(p.date))))];
@@ -602,6 +627,7 @@ function paintRecord() {
       <div><small>All time</small><b>${all.h + all.m ? `${all.h}-${all.m}` : '—'}</b></div>
       ${byLg.map(([lg, t]) => `<div><small>${esc(SPORTS[lg].name)}</small><b>${t.h}-${t.m}</b></div>`).join('')}
     </div>
+    ${bands.length || bestT.h + bestT.m ? `<div class="bands">${bestT.h + bestT.m ? `<small>Best bets</small><span><b class="${tone(pct(bestT.h, bestT.h + bestT.m))}">${bestT.h}-${bestT.m}</b></span>` : ''}<small>By score</small>${bands.map(([lab, t]) => `<span>${esc(lab)} <b class="${tone(pct(t.h, t.h + t.m))}">${t.h}-${t.m}</b></span>`).join('')}</div>` : ''}
     ${days.slice(0, 2).map(dayBlock).join('')}
     ${days.length > 2 ? `<details class="more"><summary>Earlier results</summary>${days.slice(2).map(dayBlock).join('')}</details>` : ''}
     <p class="note">Every pick that made the top 15 before its game counts, even if a later update dropped it. Graded from ESPN box scores. A player who didn't play is no action and doesn't count${voids ? ` (${voids} so far)` : ''}.</p>`;
