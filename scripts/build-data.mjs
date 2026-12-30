@@ -265,7 +265,60 @@ const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', '
 const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(round1(v)));
 const cap = w => w[0].toUpperCase() + w.slice(1);
 
-function findPicks(key, L, { players, objs, games, defense, teams, season, now }) {
+// ---------- news and context ----------
+// ESPN's injury report (each note sums up what beat reporters, team sites and coaches said, with credit),
+// team news from the last few days, and DraftKings' game lines from the scoreboard. A failure here
+// never stops the build; the picks just go without that context.
+const OUT_RE = /\b(is out|are out|will not play|won't play|ruled out|will miss|not available|unavailable|doubtful|will sit|sidelined|suspended|not expected to play)\b/i;
+const PLAY_RE = /\b(probable|will play|expected to play|available|cleared|good to go|will return to action|is active|in the lineup|will start|off the bench|will suit up)\b/i;
+const PERSONAL_RE = /\b(personal reasons?|personal matter|bereavement|family (matter|reasons?|emergency)|birth of|paternity|illness|sick)\b/i;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const etWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long' });
+const lastName = n => n.split(' ').filter(w => !/^(jr|sr|ii|iii|iv|v)\.?$/i.test(w)).pop() || n;
+
+async function loadContext(base, games, teams, now) {
+  const t = now.getTime(), ctx = { inj: new Map(), news: new Map() };
+  const ij = await getJSON(`${base}/injuries`).catch(() => null);
+  for (const tm of ij?.injuries || []) for (const i of tm.injuries || []) {
+    const id = (i.athlete?.links || []).map(l => l.href?.match(/\/id\/(\d+)/)?.[1]).find(Boolean);
+    if (id) ctx.inj.set(id, { st: i.status || '', c: (i.shortComment || '').trim(), d: i.date || '', ty: (i.details?.type || '').toLowerCase() });
+  }
+  const soon = games.filter(g => g.state === 'pre' && Date.parse(g.date) > t && Date.parse(g.date) < t + 30 * 36e5);
+  const playing = new Set(soon.flatMap(g => [g.home.abbr, g.away.abbr]));
+  await pool(teams.filter(x => playing.has(x.abbr)), 4, async tm => {
+    const j = await getJSON(`${base}/news?team=${tm.id}&limit=20`).catch(() => null);
+    for (const a of j?.articles || []) {
+      if (!a.headline || a.type === 'Media' || Date.parse(a.published) < t - 4 * 864e5) continue;
+      for (const c of a.categories || []) {
+        if (c.type !== 'athlete' || !c.athleteId) continue;
+        const k = String(c.athleteId), l = ctx.news.get(k) || [];
+        if (!l.some(x => x.h === a.headline)) l.push({ h: a.headline, d: a.published });
+        ctx.news.set(k, l);
+      }
+    }
+  });
+  for (const l of ctx.news.values()) l.sort((a, b) => b.d.localeCompare(a.d));
+  return ctx;
+}
+
+// 'out', 'q' (questionable), 'ok' (on the report but expected to play) or '' (not on it), for one game.
+function availability(inj, g) {
+  if (!inj) return '';
+  const st = inj.st.toLowerCase(), c = inj.c.toLowerCase();
+  if (/^out|doubtful|reserve|suspen/.test(st)) return 'out';
+  if (st === 'active') return 'ok';
+  // Day-to-day or questionable: the latest note says which way it leans, if it's about this game.
+  const days = WEEKDAYS.filter(w => c.includes(w)), wd = g ? etWeekday.format(new Date(g.date)).toLowerCase() : '';
+  const aboutThis = !days.length || days.includes(wd);
+  if (aboutThis && OUT_RE.test(c)) return 'out';
+  if (aboutThis && PLAY_RE.test(c)) return 'ok';
+  return 'q';
+}
+const USAGE = new Set(['pts', 'pra', 'ast', 'tpm', 'cyd', 'rec']);
+const SCORING = new Set(['pts', 'pra', 'ast', 'tpm', 'pyd', 'cyd', 'rec']);
+const importance = a => a.min || a.toi || (a.patt || 0) + 2 * (a.tgt || 0) + (a.ratt || 0) || a.ab || 0;
+
+function findPicks(key, L, { players, objs, games, defense, teams, season, now, ctx = { inj: new Map(), news: new Map() } }) {
   if (!L.picks) return [];
   const t = now.getTime();
   const next = {};
@@ -277,13 +330,125 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
   }
   const short = Object.fromEntries(teams.map(x => [x.abbr, x.short || x.abbr]));
   const tlogo = Object.fromEntries(teams.map(x => [x.abbr, x.logo || '']));
+  // The dates each team played this season, from its current players' game logs.
+  const seen = {}, teamDates = {};
+  for (const p of players) for (const r of objs.get(p.id)) if (r.s === season) { const k2 = p.t + '|' + r.d; seen[k2] = (seen[k2] || 0) + 1; }
+  for (const [k2, n] of Object.entries(seen)) if (n >= 3) { const [tm, d] = k2.split('|'); (teamDates[tm] ??= new Set()).add(d); }
+  const teamSorted = Object.fromEntries(Object.entries(teamDates).map(([tm, set]) => [tm, [...set].sort()]));
+  const playedOn = (abbr, d) => teamDates[abbr]?.has(d) || games.some(g => g.day === d && g.state !== 'pre' && (g.home.abbr === abbr || g.away.abbr === abbr));
+  const avail = new Map(players.map(p => [p.id, availability(ctx.inj.get(p.id) || (p.inj ? { st: p.inj, c: '' } : null), next[p.t]?.g)]));
+  // Regulars who are out for this game but have been playing, so their absence isn't in recent form yet.
+  const keyOut = {};
+  for (const q of players) {
+    if (!next[q.t] || avail.get(q.id) !== 'out') continue;
+    const rows = objs.get(q.id).filter(r => r.s === season), played = new Set(rows.map(r => r.d));
+    const last5 = (teamSorted[q.t] || []).slice(-5);
+    if (rows.length < 5 || last5.filter(d => played.has(d)).length < 3) continue;
+    const av = {};
+    for (const c of L.cols) av[c] = rows.slice(0, 10).reduce((a, r) => a + (r[c] || 0), 0) / Math.min(10, rows.length);
+    if (L.role && !L.role(av, q.g)) continue;
+    const inj = ctx.inj.get(q.id);
+    const why = inj && PERSONAL_RE.test(inj.c) ? 'personal reasons' : inj?.ty || inj?.c.match(/\(([^)]+)\)/)?.[1] || '';
+    (keyOut[q.t] ??= []).push({ q, imp: importance(av), played, inj, why });
+  }
+  for (const l of Object.values(keyOut)) l.sort((a, b) => b.imp - a.imp);
+  // How tonight's game totals compare, for a high- or low-scoring lean.
+  const lines = {};
+  for (const g of Object.values(next).map(x => x.g)) {
+    const o = g.odds, m = String(o?.line || '').match(/^([A-Z0-9]+)\s+-([\d.]+)/);
+    lines[g.id] = { total: +o?.total || 0, fav: m?.[1] || '', spread: m ? +m[2] : 0, book: o?.provider || 'Vegas' };
+  }
+  const totals = Object.values(lines).map(x => x.total).filter(Boolean).sort((a, b) => b - a);
+  const tMean = totals.reduce((a, b) => a + b, 0) / (totals.length || 1);
+  const tSd = Math.sqrt(totals.reduce((a, v) => a + (v - tMean) ** 2, 0) / (totals.length || 1)) || 1;
+  const dayBefore = d => etDate(new Date(Date.parse(d + 'T12:00:00Z') - 864e5));
   const nT = Object.keys(defense.teams).length;
   const cut = etDate(new Date(t - 21 * 864e5));
   const frac = ([h, n]) => (n ? h / n : 0);
+  // The latest news, nudging the score and explaining why. Weights in [w, text] order what's shown first.
+  function context(p, k, side, line, hit, av, nx, rows) {
+    let adj = 0;
+    const him = key === 'wnba' ? 'her' : 'him', his = key === 'wnba' ? 'her' : 'his';
+    const plus = [], minus = [], news = [], over = side === 'over', lab = PICK_LABEL[k][0], opp = short[nx.o] || nx.o, us = short[p.t] || p.t;
+    const inj = ctx.inj.get(p.id), st = avail.get(p.id);
+    if (st === 'q') {
+      if (over) adj -= 0.04;
+      minus.push([3, `Questionable for this game${inj?.c ? `: ${inj.c}` : '.'}`]);
+    } else if (inj?.c && PERSONAL_RE.test(inj.c)) minus.push([2.9, inj.c]);
+    if (inj?.c && st === 'ok') news.push({ k: 'Injury report', h: inj.c, d: inj.d });
+    // Back from a layoff: the team kept playing without him.
+    const missed = rows.length ? (teamSorted[p.t] || []).filter(d => d > rows[0].d).length : 0;
+    if (missed >= 3) {
+      if (over) adj -= 0.035;
+      minus.push([2.6, `Back after missing the last ${missed} games, so ${his} minutes could be limited.`]);
+    }
+    // Teammates who are out tonight
+    for (const o of (keyOut[p.t] || []).filter(o => o.q.id !== p.id).slice(0, 2)) {
+      const name = o.q.n, tag = o.why ? ` (${o.why})` : '', n0 = plus.length + minus.length;
+      const note = () => { if (o.inj?.c && (plus.length + minus.length > n0 || o.q.g === p.g || (key !== 'nhl' && USAGE.has(k)))) news.push({ k: `${us} injury report`, h: o.inj.c, d: o.inj.d }); };
+      if (key === 'nfl' && o.q.p === 'QB' && p.p !== 'QB') {
+        // A backup quarterback usually means less for the receivers.
+        if (['cyd', 'rec'].includes(k)) { adj += over ? -0.04 : 0.02; (over ? minus : plus).push([over ? 2.8 : 1.3, `Starting QB ${name} is out${tag}, which usually hurts the passing game.`]); }
+        note();
+        continue;
+      }
+      const without = rows.filter(r => teamDates[p.t]?.has(r.d) && !o.played.has(r.d));
+      if (without.length >= 3) {
+        const x = without.filter(r => hit(r[k])).length, wr = x / without.length, wa = without.reduce((a, r) => a + r[k], 0) / without.length;
+        if (wr >= 0.6) {
+          adj += 0.05 * Math.min(1, without.length / 5);
+          plus.push([1.5 + wr, `${name} is out${tag}. Without ${him} this season, ${lastName(p.n)} went ${side} ${fmt(line)} in ${x} of ${without.length} games, averaging ${fmt(wa)}.`]);
+        } else if (wr <= 0.4) {
+          adj -= 0.05;
+          minus.push([2.8, `${name} is out${tag}, and without ${him} this season ${lastName(p.n)} went ${side} ${fmt(line)} in only ${x} of ${without.length} games.`]);
+        }
+      } else if (USAGE.has(k) && key !== 'nhl') {
+        adj += over ? 0.01 : -0.02;
+        (over ? plus : minus).push([over ? 0.9 : 2, `${name} is out${tag}, which can mean more ${lab} for teammates.`]);
+      }
+      note();
+    }
+    // Opponents missing a regular at the same position
+    const oo = (keyOut[nx.o] || []).find(o => o.q.g === p.g);
+    if (oo && over) {
+      adj += k === 'reb' ? 0.03 : 0.015;
+      plus.push([1.0, `The ${opp} will be without ${oo.q.n}${oo.why ? ` (${oo.why})` : ''}.`]);
+      if (oo.inj?.c) news.push({ k: `${opp} injury report`, h: oo.inj.c, d: oo.inj.d });
+    }
+    // Game lines
+    const gl = lines[nx.g.id];
+    if (gl?.total && totals.length >= 3 && SCORING.has(k)) {
+      const tz = Math.max(-1.5, Math.min(1.5, (gl.total - tMean) / tSd)), lean = over ? tz : -tz, rank = totals.indexOf(gl.total) + 1;
+      adj += 0.02 * Math.max(-1, Math.min(1, lean));
+      const txt = tz > 0 ? `${gl.book} expects a high-scoring game: the total is ${fmt(gl.total)}, ${rank === 1 ? 'the highest' : `${ordinal(rank)}-highest`} of ${totals.length} games.`
+        : `${gl.book} expects a low-scoring game: the total is ${fmt(gl.total)}, ${rank === totals.length ? 'the lowest' : `${ordinal(totals.length - rank + 1)}-lowest`} of ${totals.length} games.`;
+      if (lean >= 0.9) plus.push([1.2, txt]);
+      else if (lean <= -0.9) minus.push([2.2, txt]);
+    }
+    if (gl?.spread && ['nba', 'wnba'].includes(key) && gl.spread >= 10 && (av.min || 0) >= 28) {
+      const txt = `Big spread (${gl.fav} -${fmt(gl.spread)}): starters could sit late if it's a blowout.`;
+      adj += over ? -0.03 : 0.015;
+      (over ? minus : plus).push([over ? 2.4 : 1.1, txt]);
+    }
+    if (gl?.spread >= 6.5 && key === 'nfl') {
+      const dog = gl.fav !== p.t;
+      if (dog && ['pyd', 'cyd', 'rec'].includes(k)) { adj += over ? 0.015 : -0.015; (over ? plus : minus).push([1.1, `The ${us} are ${fmt(gl.spread)}-point underdogs, so they may have to throw a lot.`]); }
+      if (k === 'ryd') { adj += (dog ? -1 : 1) * (over ? 0.015 : -0.015); ((dog === over) ? minus : plus).push([1.1, dog ? `As ${fmt(gl.spread)}-point underdogs, the ${us} may run less.` : `Favored by ${fmt(gl.spread)}, the ${us} could run a lot late.`]); }
+    }
+    // Rest
+    if (['nba', 'wnba', 'nhl'].includes(key)) {
+      const yd = dayBefore(etDate(nx.g.date));
+      if (playedOn(p.t, yd)) { adj += over ? -0.025 : 0.01; (over ? minus : plus).push([over ? 2.3 : 0.9, `Second night of a back-to-back for the ${us}.`]); }
+      if (playedOn(nx.o, yd) && over) { adj += 0.015; plus.push([0.95, `The ${opp} played last night, so their legs may be tired.`]); }
+    }
+    for (const a of (ctx.news.get(p.id) || []).slice(0, 2)) news.push({ k: 'News', h: a.h, d: a.d });
+    return { adj, plus, minus, news };
+  }
+
   const out = [];
   for (const p of players) {
     const nx = next[p.t];
-    if (!nx || p.inj) continue;
+    if (!nx || avail.get(p.id) === 'out') continue;
     const all = objs.get(p.id);
     let base = all.filter(r => r.s === season), thisSeason = true;
     if (base.length < 8) { base = all.slice(0, 20); thisSeason = false; }
@@ -330,9 +495,11 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
         // A line that splits 55/45 starts the 55 side ahead, so take that head start off recent form.
         const lift = (side === 'over' ? wOver(line) : 1 - wOver(line)) - 0.5;
         const z = Math.max(-1, Math.min(1, (side === 'over' ? avg10 - line : line - avg10) / sd));
-        const score = 0.22 * (frac(r10) - lift) + 0.13 * (frac(r5) - lift) + 0.27 * m
+        let score = 0.22 * (frac(r10) - lift) + 0.13 * (frac(r5) - lift) + 0.27 * m
           + 0.17 * (h2h[1] >= 2 ? frac(h2h) : 0.5) + 0.16 * (ven[1] >= 4 ? frac(ven) : 0.5) + 0.05 * z;
-        if (!best || score > best.score) best = { k, side, line, r5, r10, rs, ven, h2h, def, m, avg10, score };
+        const cx = context(p, k, side, line, hit, av, nx, thisSeason ? base : []);
+        score += cx.adj;
+        if (!best || score > best.score) best = { k, side, line, r5, r10, rs, ven, h2h, def, m, avg10, score, cx };
       }
     }
     if (!best) continue;
@@ -345,16 +512,20 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now }
     if (h2h[1] >= 2 && frac(h2h) >= 0.6) extra.push([frac(h2h), `${cap(side)} in ${h2h[0]} of ${h2h[1]} games against the ${opp} over the last two seasons.`]);
     if (ven[1] >= 4 && frac(ven) >= 0.65) extra.push([frac(ven), `${cap(side)} in ${ven[0]} of ${ven[1]} ${where} games${thisSeason ? ' this season' : ' lately'}.`]);
     if (thisSeason && frac(r10) - frac(rs) >= 0.25) extra.push([0.6 + frac(r10) - frac(rs), `Trending: ${side} in ${Math.round(100 * frac(rs))}% of games this season, but ${Math.round(100 * frac(r10))}% of the last 10.`]);
+    extra.push(...best.cx.plus);
     extra.sort((a, b) => b[0] - a[0]);
-    why.push(...extra.slice(0, 2).map(x => x[1]));
-    let risk = '';
-    if (h2h[1] >= 2 && frac(h2h) <= 0.4) risk = `Only ${h2h[0]} of ${h2h[1]} ${side} against the ${opp} over the last two seasons.`;
-    else if (ven[1] >= 4 && frac(ven) < 0.5) risk = `Just ${ven[0]} of ${ven[1]} ${side} in ${where} games.`;
-    else if (def && m < 0.5) risk = `Middle-of-the-pack matchup: the ${opp} rank ${ordinal(rankFrom)} in ${lab} ${side === 'over' ? 'allowed' : 'held'} to ${L.gnames[p.g]}.`;
+    why.push(...extra.slice(0, 3).map(x => x[1]));
+    const risks = [...best.cx.minus];
+    if (h2h[1] >= 2 && frac(h2h) <= 0.4) risks.push([1.5, `Only ${h2h[0]} of ${h2h[1]} ${side} against the ${opp} over the last two seasons.`]);
+    else if (ven[1] >= 4 && frac(ven) < 0.5) risks.push([1.4, `Just ${ven[0]} of ${ven[1]} ${side} in ${where} games.`]);
+    else if (def && m < 0.5) risks.push([1.3, `Middle-of-the-pack matchup: the ${opp} rank ${ordinal(rankFrom)} in ${lab} ${side === 'over' ? 'allowed' : 'held'} to ${L.gnames[p.g]}.`]);
+    risks.sort((a, b) => b[0] - a[0]);
+    const risk = risks.slice(0, 2).map(x => x[1]).join(' ');
+    const seenH = new Set(), news = best.cx.news.filter(x => !seenH.has(x.h) && seenH.add(x.h) && !risk.includes(x.h)).slice(0, 3);
     out.push({
       lg: key, id: p.id, n: p.n, t: p.t, tl: tlogo[p.t], est: 1, p: p.p, o: nx.o, h: nx.h, date: nx.g.date, gid: nx.g.id,
       k, lab: PICK_LABEL[k][1], side, line, score: Math.round(best.score * 100),
-      r5, r10, rs: thisSeason ? rs : null, h2h: h2h[1] ? h2h : null, why, risk,
+      r5, r10, rs: thisSeason ? rs : null, h2h: h2h[1] ? h2h : null, why, risk, news,
     });
   }
   return out;
@@ -467,7 +638,13 @@ async function buildLeague(key) {
       .slice(0, 10);
   }
 
-  ALLPICKS.push(...findPicks(key, L, { players, objs, games, defense, teams, season, now }));
+  const ctx = await loadContext(base, games, teams, now);
+  for (const p of players) {
+    const i = ctx.inj.get(p.id);
+    if (i) Object.assign(p, { inj: i.st, note: i.c, noteD: i.d });
+  }
+  console.log(`${key}: news: ${ctx.inj.size} on the injury report, news for ${ctx.news.size} players`);
+  ALLPICKS.push(...findPicks(key, L, { players, objs, games, defense, teams, season, now, ctx }));
 
   // Index: one entry per player with a short recent-form summary
   const index = players.map(p => {
@@ -476,7 +653,7 @@ async function buildLeague(key) {
     const l10 = rs.slice(0, 10);
     const sum = Array.isArray(L.summary) ? L.summary : L.summary[p.g];
     const s = sum.map(([k, lab]) => `${round1(l10.reduce((a, r) => a + r[k], 0) / (l10.length || 1))} ${lab}`).join(' · ');
-    return { id: p.id, n: p.n, t: p.t, p: p.p, g: p.g, j: p.j, inj: p.inj, s, last: rs[0]?.d || '' };
+    return { id: p.id, n: p.n, t: p.t, p: p.p, g: p.g, j: p.j, inj: p.inj, ...(p.note ? { note: p.note, noteD: p.noteD } : {}), s, last: rs[0]?.d || '' };
   }).sort((a, b) => a.n.localeCompare(b.n));
 
   // Write files

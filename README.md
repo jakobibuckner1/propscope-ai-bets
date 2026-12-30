@@ -20,6 +20,21 @@ Because the line already reflects recent form, the score (out of 100) leans on w
 - the last 10 games (22%) and last 5 games (13%) against the line, minus any head start the line gives one side,
 - how far the recent average sits past the line (5%).
 
+Then the score is adjusted for the latest news, pulled from ESPN on every run:
+
+- **Injury report.** Players ruled out are skipped. Questionable players get a warning, and overs lose
+  points. The notes sum up what beat reporters, team sites and coaches said, with credit, and show on the
+  pick and on the player page.
+- **Teammates out.** When a regular who has been playing is out, the pick checks how the player did in this
+  season's games without him (for example "Without him, he went over 22.5 in 4 of 5 games"). A starting
+  NFL quarterback being out counts against his receivers.
+- **Opponents out.** A missing regular at the same position helps overs, rebounds most.
+- **Vegas game lines** (DraftKings, from ESPN). A high or low game total leans scoring props over or under;
+  a big NBA spread warns that starters could sit in a blowout; NFL underdogs lean pass-heavy.
+- **Rest.** The second night of a back-to-back counts against overs; a tired opponent helps them.
+- **Back from a layoff.** Overs lose points when a player has missed the team's last 3 or more games.
+- **Team news.** Recent ESPN stories that tag the player show on the card.
+
 Each pick needs at least 6 of the last 10 and 3 of the last 5, and at least two of: a good head to head,
 a good home/road split, a friendly matchup, or 7 of the last 10. Picks with a clear warning sign (a bad
 home/road split or head to head) are skipped. At most 2 picks come from one game. Each card lists the

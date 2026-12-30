@@ -128,6 +128,7 @@ const ml = v => (v == null ? '' : v > 0 ? '+' + v : String(v));
 const implied = v => (v == null ? null : v < 0 ? -v / (-v + 100) : 100 / (v + 100));
 const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const since = d => { const m = (Date.now() - Date.parse(d)) / 6e4; return !(m >= 0) ? '' : m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
 const byDate = (a, b) => String(a.date).localeCompare(String(b.date));
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, '');
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -487,11 +488,12 @@ function renderPicks(d) {
       <div class="pk-rates">${rate('L5', p.r5)}${rate('L10', p.r10)}${p.rs ? `<span><small>Season</small><b>${pct(p.rs[0], p.rs[1])}%</b></span>` : ''}${rate('H2H', p.h2h)}<span class="pk-score"><small>Score</small><b>${esc(p.score)}</b></span></div>
       <ul class="pk-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
       ${p.risk ? `<p class="pk-risk"><b>Watch out:</b> ${esc(p.risk)}</p>` : ''}
+      ${p.news?.length ? `<div class="pk-news">${p.news.map(x => `<p><b>${esc(x.k)}</b> ${esc(x.h)}${x.d ? ` <small>${esc(since(x.d))}</small>` : ''}</p>`).join('')}</div>` : ''}
     </a>`;
   };
   const shown = S.picksAll ? list : list.slice(0, 5);
   box.innerHTML = `<div class="sh"><h2>Top ${all.length} picks of the day</h2>${list.length < all.length ? `<span>${list.length} still to play</span>` : ''}</div>
-    <p class="note pk-how">PropScope's best over/under spots for upcoming games. Fliff and other books don't publish their prop lines, so each line is an estimate of where books set it, built from the player's results with recent games counting most. If Fliff's line is different, tap the pick and set Fliff's number: the hit rates update. The score (out of 100) weighs the matchup, head to head, home/road splits and recent form.${when ? ` Updated ${esc(when)}.` : ''}</p>
+    <p class="note pk-how">PropScope's best over/under spots for upcoming games. The score (out of 100) weighs the matchup, head to head, home/road splits and recent form, then adjusts for the latest injury report, teammates who are out, Vegas game lines and rest. Fliff and other books don't publish their prop lines, so each line is an estimate of where books set it, with recent games counting most. If Fliff's line is different, tap the pick and set Fliff's number: the hit rates update.${when ? ` Updated ${esc(when)}.` : ''}</p>
     <div class="picks">${shown.map(card).join('')}</div>
     ${list.length > 5 ? `<button class="chip pk-more" data-act="picks-all">${S.picksAll ? 'Show top 5' : `Show all ${list.length}`}</button>` : ''}
     <p class="note">Picks come from past results only, with no inside information. No pick is a sure thing.</p>`;
@@ -649,6 +651,7 @@ async function renderPlayer(lg, id) {
     <div class="who"><h1>${esc(p.n)}</h1><p>${esc(L.team[p.t]?.name || p.t)} · ${esc(p.p)}${p.j ? ' · #' + esc(p.j) : ''}${p.inj ? `<span class="inj">${esc(p.inj)}</span>` : ''}</p></div>
     <button class="star" data-act="star" aria-pressed="${saved.has(lg, id)}" aria-label="Star player">${icon.star}</button>
   </div>
+  ${p.note ? `<p class="injnote"><b>Injury report:</b> ${esc(p.note)}${p.noteD ? ` <small>${esc(since(p.noteD))}</small>` : ''}</p>` : ''}
   ${nextHTML}
   <div class="ctl">
     <div class="chips" id="stats" role="group" aria-label="Stat">${list.map(k => `<button class="chip" data-act="stat" data-v="${k}" aria-pressed="${k === S.ui.stat}">${esc(META[lg].short[k])}</button>`).join('')}</div>

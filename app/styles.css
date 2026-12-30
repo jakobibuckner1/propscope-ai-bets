@@ -256,6 +256,13 @@ footer p{margin:0 0 6px}
 .pk-risk{margin:6px 0 0;font-size:13px;color:var(--mute)}
 .pk-risk b{color:var(--miss)}
 .pk-more{margin-top:10px}
+.pk-news{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--chip);font-size:13px;line-height:1.35}
+.pk-news p{margin:0}
+.pk-news p+p{margin-top:5px}
+.pk-news b{font:700 11px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase;margin-right:4px}
+.pk-news small{color:var(--mute);white-space:nowrap}
+.injnote{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--mid-bg);font-size:13px;line-height:1.35}
+.injnote b{color:var(--mid)}
 
 /* how the picks did */
 .rec{display:flex;gap:18px;flex-wrap:wrap;background:var(--card);border-radius:14px;padding:12px 14px}
