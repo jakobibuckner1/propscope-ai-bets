@@ -273,6 +273,9 @@ const OUT_RE = /\b(is out|are out|will not play|won't play|ruled out|will miss|n
 const PLAY_RE = /\b(probable|will play|expected to play|available|cleared|good to go|will return to action|is active|in the lineup|will start|off the bench|will suit up)\b/i;
 const PERSONAL_RE = /\b(personal reasons?|personal matter|bereavement|family (matter|reasons?|emergency)|birth of|paternity|illness|sick)\b/i;
 const TEAM_NEWS_RE = /\b(coach|coaching|fired|interim|owner|ownership|general manager|GM|front office|president|trade[ds]?|acquire[ds]?|waive[ds]?|sign(s|ed|ing)?|extension|suspen\w*|injur\w*|out for|surgery|streak)\b/i;
+// Off-field news that ESPN has published about a player: family loss, leave, legal trouble, discipline.
+// Only published reporting about the players themselves is used; nothing from gossip accounts.
+const OFF_FIELD_RE = /\b(died|dies|death|passed away|mourn\w*|funeral|bereavement|grie(f|ving)|family (matter|reasons?|emergency)|personal (reasons?|matter)|leave of absence|away from the team|arrest\w*|charged with|lawsuit|sued|legal (issue|trouble|matter)s?|police|domestic|divorce\w*|custody|paternity|birth of|newborn|hospitali[sz]ed|mental health|suspen\w*|investigation|banned)\b/i;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const etWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long' });
 const lastName = n => n.split(' ').filter(w => !/^(jr|sr|ii|iii|iv|v)\.?$/i.test(w)).pop() || n;
@@ -286,22 +289,28 @@ async function loadContext(base, games, teams, now) {
   }
   const soon = games.filter(g => g.state === 'pre' && Date.parse(g.date) > t && Date.parse(g.date) < t + 30 * 36e5);
   const playing = new Set(soon.flatMap(g => [g.home.abbr, g.away.abbr]));
+  const tag = arts => {
+    for (const a of arts || []) {
+      if (!a.headline || a.type === 'Media' || Date.parse(a.published) < t - 4 * 864e5) continue;
+      const off = OFF_FIELD_RE.test(a.headline + ' ' + (a.description || ''));
+      for (const c of a.categories || []) {
+        if (c.type !== 'athlete' || !c.athleteId) continue;
+        const k = String(c.athleteId), l = ctx.news.get(k) || [];
+        if (!l.some(x => x.h === a.headline)) l.push({ h: a.headline, d: a.published, off });
+        ctx.news.set(k, l);
+      }
+    }
+  };
   await pool(teams.filter(x => playing.has(x.abbr)), 4, async tm => {
     const j = await getJSON(`${base}/news?team=${tm.id}&limit=20`).catch(() => null);
     // Team headlines for the breakdown: coaching, front office and roster moves first, then the latest.
     const tn = (j?.articles || []).filter(a => a.headline && a.type !== 'Media' && Date.parse(a.published) > t - 5 * 864e5)
-      .map(a => ({ h: a.headline, d: a.published, top: TEAM_NEWS_RE.test(a.headline + ' ' + (a.description || '')) }));
+      .map(a => ({ h: a.headline, d: a.published, top: TEAM_NEWS_RE.test(a.headline + ' ' + (a.description || '')) || OFF_FIELD_RE.test(a.headline + ' ' + (a.description || '')) }));
     ctx.team[tm.abbr] = [...tn.filter(a => a.top), ...tn.filter(a => !a.top)];
-    for (const a of j?.articles || []) {
-      if (!a.headline || a.type === 'Media' || Date.parse(a.published) < t - 4 * 864e5) continue;
-      for (const c of a.categories || []) {
-        if (c.type !== 'athlete' || !c.athleteId) continue;
-        const k = String(c.athleteId), l = ctx.news.get(k) || [];
-        if (!l.some(x => x.h === a.headline)) l.push({ h: a.headline, d: a.published });
-        ctx.news.set(k, l);
-      }
-    }
+    tag(j?.articles);
   });
+  // League-wide stories catch more news about individual players.
+  tag((await getJSON(`${base}/news?limit=100`).catch(() => null))?.articles);
   for (const l of ctx.news.values()) l.sort((a, b) => b.d.localeCompare(a.d));
   // League-wide stories (power rankings, trade grades) get tagged to every team; keep team stories.
   const count = {};
@@ -450,7 +459,12 @@ function findPicks(key, L, { players, objs, games, defense, teams, season, now, 
       if (playedOn(p.t, yd)) { adj += over ? -0.025 : 0.01; (over ? minus : plus).push([over ? 2.3 : 0.9, `Second night of a back-to-back for the ${us}.`]); }
       if (playedOn(nx.o, yd) && over) { adj += 0.015; plus.push([0.95, `The ${opp} played last night, so their legs may be tired.`]); }
     }
-    for (const a of (ctx.news.get(p.id) || []).slice(0, 2)) news.push({ k: 'News', h: a.h, d: a.d });
+    // Off-field news goes first and keeps the pick from being a best bet; it doesn't move the score,
+    // since it can cut either way.
+    const mine = ctx.news.get(p.id) || [], offs = mine.filter(a => a.off);
+    if (offs.length) minus.push([2.7, 'Off-field news about him this week (below). Hard to say how it affects his game.'.replace(/\b(him|his)\b/g, w => (key === 'wnba' ? 'her' : w))]);
+    for (const a of offs.slice(0, 2)) news.unshift({ k: 'Off the field', h: a.h, d: a.d });
+    for (const a of mine.filter(a => !a.off).slice(0, 2)) news.push({ k: 'News', h: a.h, d: a.d });
     return { adj, plus, minus, news };
   }
 

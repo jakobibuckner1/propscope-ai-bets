@@ -489,7 +489,7 @@ function renderPicks(d) {
       <div class="pk-rates">${rate('L5', p.r5)}${rate('L10', p.r10)}${p.rs ? `<span><small>Season</small><b>${pct(p.rs[0], p.rs[1])}%</b></span>` : ''}${rate('H2H', p.h2h)}<span class="pk-score"><small>Score</small><b>${esc(p.score)}</b></span></div>
       <ul class="pk-why">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
       ${p.risk ? `<p class="pk-risk"><b>Watch out:</b> ${esc(p.risk)}</p>` : ''}
-      ${p.news?.length ? `<div class="pk-news">${p.news.map(x => `<p><b>${esc(x.k)}</b> ${esc(x.h)}${x.d ? ` <small>${esc(since(x.d))}</small>` : ''}</p>`).join('')}</div>` : ''}
+      ${p.news?.length ? `<div class="pk-news">${p.news.map(x => `<p${x.k === 'Off the field' ? ' class="off"' : ''}><b>${esc(x.k)}</b> ${esc(x.h)}${x.d ? ` <small>${esc(since(x.d))}</small>` : ''}</p>`).join('')}</div>` : ''}
     </a>${fullBreakdown(p, d.games?.[p.lg + ':' + p.gid])}</article>`;
   };
   const bestN = list.filter(p => p.best).length;

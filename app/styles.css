@@ -283,6 +283,7 @@ footer p{margin:0 0 6px}
 .pk-news p+p{margin-top:5px}
 .pk-news b{font:700 11px/1 var(--cond);letter-spacing:.5px;text-transform:uppercase;margin-right:4px}
 .pk-news small{color:var(--mute);white-space:nowrap}
+.pk-news p.off b{color:var(--miss)}
 .injnote{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--mid-bg);font-size:13px;line-height:1.35}
 .injnote b{color:var(--mid)}
 
