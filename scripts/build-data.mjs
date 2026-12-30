@@ -740,7 +740,9 @@ hist.picks = hist.picks.filter(p => !replaced(p));
 const byKey = new Map(hist.picks.map(p => [p.key, p]));
 const record = (list, shown) => list.forEach((p, i) => {
   const key = [p.lg, p.gid, p.id, p.k, p.side].join(':');
-  if (byKey.has(key) || replaced(p)) return;
+  // A pick shown as a best bet before its game counts as one, even if it was on the list earlier without the tag.
+  if (byKey.has(key)) { const e = byKey.get(key); if (p.best && e.status === 'pending') e.best = 1; return; }
+  if (replaced(p)) return;
   const e = { key, lg: p.lg, id: p.id, n: p.n, t: p.t, tl: p.tl || '', est: p.est || 0, best: p.best || 0, o: p.o, h: p.h, date: p.date, gid: p.gid, k: p.k, lab: p.lab, side: p.side, line: p.line, score: p.score, rank: i + 1, shown, status: 'pending' };
   byKey.set(key, e);
   hist.picks.push(e);
